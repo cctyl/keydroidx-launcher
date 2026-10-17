@@ -170,6 +170,9 @@ public final class KeydroidxTouchWindowController {
 			p.width = WindowManager.LayoutParams.MATCH_PARENT;
 			p.height = Math.max(0, screenHeight - keypadHeightPx);
 			KeydroidxLog.d(TAG, "applyActivityWindowBounds: 触屏模式，主窗口高度设为 " + p.height + " (全屏总高 " + screenHeight + ")");
+			// 首帧布局后按窗口真实 top 偏移复核一次：部分 ROM 会把应用窗口整体下推
+			// 一个刘海/状态栏高度，导致窗口底边压到虚拟键盘之下（底栏被盖住）。
+			scheduleWindowBottomCorrection(activity, screenHeight, keypadHeightPx, 0);
 		} else {
 			p.gravity = Gravity.FILL;
 			p.width = WindowManager.LayoutParams.MATCH_PARENT;
@@ -177,6 +180,56 @@ public final class KeydroidxTouchWindowController {
 			KeydroidxLog.d(TAG, "applyActivityWindowBounds: 物理机模式，主窗口恢复全屏");
 		}
 		window.setAttributes(p);
+	}
+
+	/**
+	 * 布局完成后按主窗口真实帧校正窗口高度，保证主窗口底边与虚拟键盘顶边严丝合缝。
+	 * <p>
+	 * 背景：部分 ROM（MIUI 等）在刘海 / 状态栏占位时，会把应用窗口整体下推一个
+	 * 刘海高度（实测：1080x2340 设备 top 偏移 96px），于是「真实屏高 − 键盘高」
+	 * 算出的高度会让窗口底边 = top偏移 + 高度，压到锚定真实屏底的虚拟键盘之下，
+	 * 底部软键栏（24dp）被完全盖住。此处在布局完成后实测窗口 top 偏移，
+	 * 把高度重算为「真实屏高 − 键盘高 − top 偏移」；正常设备 top 偏移为 0，
+	 * 计算结果与原有值一致，不会产生任何额外留白。
+	 *
+	 * @param attempt 已执行轮次：仅「测量 + 复核」两轮，避免布局反复回调时抖动 / 死循环
+	 */
+	private static void scheduleWindowBottomCorrection(Activity activity, int screenHeightPx,
+													  int keypadHeightPx, int attempt) {
+		if (activity == null || activity.isFinishing() || attempt > 1) return;
+		Window window = activity.getWindow();
+		if (window == null) return;
+		View decorView = window.getDecorView();
+		if (decorView == null) return;
+
+		decorView.post(() -> {
+			if (activity.isFinishing() || activity.isDestroyed()) return;
+			if (!KeydroidxSettingsStorage.isTouchMode(activity)) return;
+			try {
+				int[] location = new int[2];
+				decorView.getLocationOnScreen(location);
+				int topOffsetPx = Math.max(0, location[1]);
+				int keypadTopPx = screenHeightPx - keypadHeightPx;
+				int desiredHeightPx = Math.max(0, keypadTopPx - topOffsetPx);
+				WindowManager.LayoutParams lp = window.getAttributes();
+				int currentHeightPx = lp.height;
+				if (Math.abs(currentHeightPx - desiredHeightPx) > 1) {
+					lp.height = desiredHeightPx;
+					window.setAttributes(lp);
+					KeydroidxLog.d(TAG, "窗口底边校正：top偏移=" + topOffsetPx
+							+ " 高度 " + currentHeightPx + " -> " + desiredHeightPx
+							+ " (键盘顶边=" + keypadTopPx + ")");
+				} else {
+					KeydroidxLog.d(TAG, "窗口底边校正：无需调整，高度=" + currentHeightPx
+							+ " top偏移=" + topOffsetPx + " (键盘顶边=" + keypadTopPx + ")");
+				}
+			} catch (Exception e) {
+				KeydroidxLog.w(TAG, "窗口底边校正失败: " + e.getMessage(), e);
+				return;
+			}
+			// 尺寸变更后的下一帧再复核一次：偏移偶发在首次测量之后才稳定。
+			scheduleWindowBottomCorrection(activity, screenHeightPx, keypadHeightPx, attempt + 1);
+		});
 	}
 
 	/**
