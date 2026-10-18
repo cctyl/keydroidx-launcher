@@ -289,8 +289,29 @@ public class AppInstaller {
 		throw new ConverterException("Can't download jad", exception);
 	}
 
-	/** Install app */
+	/**
+	 * 上游遗留的完整安装路径：prepareInstall + 进程内 dx + finalizeInstall。
+	 * 仅供上游 {@link InstallerDialog} 使用；诺基亚弹窗 {@link KeydroidxInstallerDialog}
+	 * 走新路径：主进程 prepare → :convert 子进程纯 dx（见静态 {@link #convertDexOnly}）→ 主进程 finalize。
+	 */
 	void install(SingleEmitter<Integer> emitter) throws ConverterException, IOException {
+		if (!prepareInstall(emitter)) {
+			return;
+		}
+		runDexInProcess();
+		finalizeInstall(emitter);
+	}
+
+	/**
+	 * 第一段：dx 之前的全部准备——存储门禁、cacheDir、tmpDir、JAR 下载与 JAD 校验。
+	 * 这些轻量步骤必须留在主进程执行（:convert 子进程无 DB、无网络上下文）；
+	 * 完成后 srcJar 与 dex 输出路径均为文件系统绝对路径，可安全传给转换进程
+	 * （content:// 等 URI 必须已由 {@link FileUtils#getFileForUri} 落盘为文件）。
+	 *
+	 * @return false 表示本次安装已提前结束：用户取消（emitter 未消费，由 dispose 语义收尾）
+	 *         或 JAR 与 JAD 不匹配（emitter 已回 {@link #STATUS_UNMATCHED}）。调用方直接返回。
+	 */
+	boolean prepareInstall(SingleEmitter<Integer> emitter) throws ConverterException, IOException {
 		// 前置校验：清单数据库不可用时绝不能开装——DEX 转换与文件拷贝是不可回滚的重活，
 		// 装完却登记不上，会导致「界面显示安装成功、百宝箱里却看不到应用」的假成功 + 磁盘残留。
 		if (appRepository == null || !appRepository.isReady()) {
@@ -305,7 +326,7 @@ public class AppInstaller {
 			// 用户已取消：进入 dex 转换这类不可中断的重活前放弃，
 			// 避免取消后仍跑满整个转换（中断产生的异常由全局 Rx 兜底消化）
 			KeydroidxLog.i(TAG, "install 已取消（emitter disposed），跳过");
-			return;
+			return false;
 		}
 		tmpDir = new File(targetDir.getParent(), ".tmp");
 		if (!tmpDir.isDirectory() && !tmpDir.mkdirs())
@@ -316,16 +337,88 @@ public class AppInstaller {
 			manifest = loadManifest(srcJar);
 			if (!manifest.equals(newDesc)) {
 				emitter.onSuccess(STATUS_UNMATCHED);
-				return;
+				return false;
 			}
 		}
+		return true;
+	}
+
+	/** 第二段：进程内 dx 转换（仅上游 InstallerDialog 遗留路径使用；新路径走 :convert 进程）。 */
+	private void runDexInProcess() throws ConverterException {
 		try {
-			Main.main(new String[]{"--no-optimize", "--core-library",
-					"--output=" + tmpDir + Config.MIDLET_DEX_FILE,
-					srcJar.getAbsolutePath()});
+			Main.main(buildDexArgs(tmpDir + Config.MIDLET_DEX_FILE, srcJar.getAbsolutePath()));
 		} catch (Throwable e) {
 			throw new ConverterException("Dexing error", e);
 		}
+	}
+
+	/**
+	 * 纯 dx 转换：供 :convert 子进程（ConversionService）静态调用。
+	 * 与实例无关、不接触主进程任何状态（DB/UI/临时目录），因此声明为 public——
+	 * ConversionService 位于 ru.playsoftware.j2meloader.installer.convert 包，无法访问包私有成员。
+	 *
+	 * @param jarPath       源 JAR 绝对路径（必须已是文件系统路径，content:// 需主进程先落盘）
+	 * @param dexOutputPath 输出 dex 绝对路径（含文件名，如 .../.tmp/converted.dex）
+	 * @throws Throwable dx 的各类失败（OOM / 格式错误 / IO），由调用方分类为 RESULT_* 码
+	 */
+	public static void convertDexOnly(String jarPath, String dexOutputPath) throws Throwable {
+		Main.main(buildDexArgs(dexOutputPath, jarPath));
+	}
+
+	/**
+	 * 构造 dx 参数（两条路径共用，保证行为一致）。
+	 *
+	 * <p><b>低内存设备实测数据</b>（UNNO F3：412MB RAM / `dalvik.vm.heapsize=128m`）：
+	 * 只带 {@code --no-optimize --core-library} 时，500KB 的 UC 浏览器 JAR 在 155s 后
+	 * `GC_BEFORE_OOM` 失败；加上 {@code --positions=none --no-locals} 后同一 JAR
+	 * <b>138s 转换成功</b>（峰值 RSS 152MB → 137MB）。
+	 *
+	 * <p><b>真正的起作用者是 {@code --positions=none --no-locals}</b>：position 表按指令条数、
+	 * local 表按局部变量数生成，超大方法（本 JAR 最大 class 114KB）在 IR 阶段会随之膨胀出
+	 * 大量对象，是 128MB 堆被顶爆的主要成分。
+	 *
+	 * <p><b>分档策略（调试能力的取舍）</b>：省略调试信息会让 {@code :midlet} 进程崩溃上报的
+	 * 堆栈缺少行号，降低用户反馈的定位能力。因此只在「堆上限 ≤160MB」的低内存设备上省略；
+	 * 256m/512m 堆的设备保留 {@code --positions=lines}（dexlib 默认值，此处显式声明以固定意图）
+	 * 与 local 表，调试信息完整。
+	 *
+	 * <p><b>{@code --num-threads=1} 与分档无关，只是显式固定</b>：dexlib 的
+	 * {@code Main.Arguments.numThreads} 默认值本就是 1（`Main.java:968`，不是 CPU 核数），
+	 * 实测高内存设备（OnePlus 3 / 8 核 / 512MB 堆）转换时线程仅有
+	 * `pool-1-thread-1`（任务）、`pool-2-thread-1`（dx 翻译池）、`pool-3-thread-1`（落盘），
+	 * 不存在 thread-2/3/…。两档设备都传它，只为防止上游改默认值后行为回归。
+	 */
+	private static String[] buildDexArgs(String dexOutputPath, String jarPath) {
+		// Runtime.maxMemory() 即 Dalvik/ART 给本进程的堆上限（largeHeap 进程 = heapsize）
+		long maxMemory = Runtime.getRuntime().maxMemory();
+		boolean lowMemoryDevice = maxMemory <= LOW_MEMORY_HEAP_LIMIT;
+		if (lowMemoryDevice) {
+			KeydroidxLog.i(TAG, "dx 参数：低内存模式（堆上限 " + (maxMemory / (1024 * 1024))
+					+ "MB），省略 position/local 调试信息以压缩转换峰值");
+			return new String[]{"--no-optimize", "--core-library",
+					"--num-threads=1", "--positions=none", "--no-locals",
+					"--output=" + dexOutputPath, jarPath};
+		}
+		KeydroidxLog.i(TAG, "dx 参数：标准模式（堆上限 " + (maxMemory / (1024 * 1024))
+				+ "MB），保留 position/local 调试信息供崩溃栈定位");
+		return new String[]{"--no-optimize", "--core-library",
+				"--num-threads=1", "--positions=lines",
+				"--output=" + dexOutputPath, jarPath};
+	}
+
+	/**
+	 * 堆上限不超过该值（字节）视为低内存设备：省略 dex 调试信息以压缩 dx 内存峰值。
+	 * 128m 堆的机器落在此区间；256m/512m 堆的设备保留行号（调试能力优先）。
+	 */
+	private static final long LOW_MEMORY_HEAP_LIMIT = 160L * 1024 * 1024;
+
+	/** 输出 dex 的绝对路径（含文件名），供主进程在 bindService 前算好传给转换进程。 */
+	String getTmpDexOutputPath() {
+		return tmpDir == null ? null : tmpDir.getAbsolutePath() + Config.MIDLET_DEX_FILE;
+	}
+
+	/** 第三段：dx 成功后的全部落盘与登记逻辑（manifest 合并、图标解压、renameTo、DB 登记）。 */
+	void finalizeInstall(SingleEmitter<Integer> emitter) throws ConverterException, IOException {
 		if (manifest != null) {
 			manifest.merge(newDesc);
 			newDesc = manifest;

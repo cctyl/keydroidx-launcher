@@ -163,6 +163,8 @@ android {
 
     buildFeatures {
         viewBinding true
+        // :convert 独立转换进程的 AIDL 接口（AGP 8 默认关闭 aidl，必须显式开启）
+        aidl true
     }
 }
 

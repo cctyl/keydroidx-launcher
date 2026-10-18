@@ -270,6 +270,16 @@
                 android:value="Keep the launcher process alive while the user backgrounds it, so returning Home reuses the existing process instead of a cold start" />
         </service>
 
+        <!-- JAR→DEX 转换服务（:convert 独立进程，详见 docs/JAR安装独立转换进程方案设计.md）。
+             dx 转换是内存大户（500KB JAR 可膨胀到百 MB 堆），放在独立进程后：
+             转换 OOM/崩溃/被 LMK 杀死都只表现为 AIDL 错误码，主进程（桌面）永不因安装闪退。
+             largeHeap 为 application 级声明，对本进程同样生效（128MB 堆上限）。
+             exported=false：仅本应用可绑定。服务用完即毁（Dalvik 堆只涨不缩，禁止复用进程）。 -->
+        <service
+            android:name=".installer.convert.ConversionService"
+            android:exported="false"
+            android:process=":convert" />
+
         <!-- 挂机 jar 清除通道（后台管理组件显式广播 → :midlet 进程内优雅销毁） -->
         <receiver
             android:name=".nokia.KeydroidxMidletControlReceiver"
