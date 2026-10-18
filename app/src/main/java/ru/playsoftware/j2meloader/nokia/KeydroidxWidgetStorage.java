@@ -1,9 +1,7 @@
 package ru.playsoftware.j2meloader.nokia;
 
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import org.json.JSONArray;
@@ -16,7 +14,7 @@ import java.util.List;
 /**
  * 桌面组件的 SharedPreferences 持久化。
  * 组件列表上限 {@link #MAX_COUNT} 项，以 JSON 数组形式存储。
- * 首次启动时自动写入默认组件（日历、后台管理、音乐播放器）。
+ * 首次启动时自动写入默认组件（日历、后台管理）。
  */
 public class KeydroidxWidgetStorage {
 	private static final String TAG = "WidgetStorage";
@@ -29,6 +27,8 @@ public class KeydroidxWidgetStorage {
 	private static final String KEY_LEGACY_URL_CLEANED = "legacy_default_url_widget_cleaned";
 	/** 旧版默认「内存」组件是否已换成后台管理（一次性迁移标记） */
 	private static final String KEY_LEGACY_MEMORY_SWAPPED = "legacy_default_memory_widget_swapped";
+	/** 旧版默认「音乐播放器」组件是否已清理（一次性迁移标记） */
+	private static final String KEY_LEGACY_MUSIC_REMOVED = "legacy_default_music_widget_removed";
 	public static final int MAX_COUNT = 15;
 
 	/** 音乐播放器优先级列表（包名, 显示名）。取第一个已安装的。 */
@@ -48,6 +48,7 @@ public class KeydroidxWidgetStorage {
 		initDefaultsIfNeeded(context.getApplicationContext());
 		removeLegacyDefaultUrlWidgetIfNeeded();
 		replaceLegacyDefaultMemoryWidgetIfNeeded();
+		removeLegacyDefaultMusicWidgetIfNeeded();
 	}
 
 	/**
@@ -74,6 +75,45 @@ public class KeydroidxWidgetStorage {
 			}
 		}
 		prefs.edit().putBoolean(KEY_LEGACY_MEMORY_SWAPPED, true).apply();
+	}
+
+	/**
+	 * 一次性迁移：清理旧版默认写入的「音乐播放器」组件（默认组件收敛为日历 + 后台管理）。
+	 * <p>
+	 * 默认组件只在首次启动写入一次（KEY_INITIALIZED 守卫），旧版本设备上已持久化的
+	 * 默认音乐组件不会因默认列表变化而消失；这里按精确特征（TYPE_APP + label 为
+	 * {@link #MUSIC_APP_PRIORITY} 中的显示名 + value 以对应包名开头）只删自动写入的
+	 * 默认项。注意：用户手动添加的音乐组件若恰好同名同值无法与默认项区分，会被一并
+	 * 清理——与既有两次迁移（网址/内存）取「精确特征匹配」的取舍一致。
+	 */
+	private void removeLegacyDefaultMusicWidgetIfNeeded() {
+		if (prefs.getBoolean(KEY_LEGACY_MUSIC_REMOVED, false)) return;
+		List<KeydroidxWidgetItem> list = getWidgets();
+		List<KeydroidxWidgetItem> removed = new ArrayList<>();
+		for (KeydroidxWidgetItem item : list) {
+			if (isDefaultMusicWidget(item)) {
+				removed.add(item);
+			}
+		}
+		if (!removed.isEmpty()) {
+			list.removeAll(removed);
+			setWidgets(list);
+			KeydroidxLog.i(TAG, "已清理旧版默认音乐组件 " + removed.size() + " 项");
+		}
+		prefs.edit().putBoolean(KEY_LEGACY_MUSIC_REMOVED, true).apply();
+	}
+
+	/** 是否为旧版默认逻辑写入的音乐组件（按优先级清单的包名+显示名精确匹配）。 */
+	private static boolean isDefaultMusicWidget(KeydroidxWidgetItem item) {
+		if (item.type != KeydroidxWidgetItem.TYPE_APP || item.value == null) return false;
+		for (String[] entry : MUSIC_APP_PRIORITY) {
+			String pkg = entry[0];
+			String label = entry[1];
+			if (label.equals(item.label) && item.value.startsWith(pkg + "/")) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -122,48 +162,9 @@ public class KeydroidxWidgetStorage {
 		defaults.add(new KeydroidxWidgetItem(KeydroidxWidgetItem.TYPE_BG_MANAGER, "最近任务", ""));
 		KeydroidxLog.i(TAG, "默认组件: 后台管理（最近任务）");
 
-		// 3. 应用组件：默认音乐播放器（取第一个已安装的）
-		String musicAppKey = findMusicApp(ctx);
-		if (musicAppKey != null) {
-			String musicLabel = findMusicLabel(ctx, musicAppKey);
-			defaults.add(new KeydroidxWidgetItem(KeydroidxWidgetItem.TYPE_APP, musicLabel, musicAppKey));
-			KeydroidxLog.i(TAG, "默认组件: 音乐 " + musicLabel + " -> " + musicAppKey);
-		} else {
-			KeydroidxLog.i(TAG, "默认组件: 未找到已安装的音乐应用，跳过");
-		}
-
 		setWidgets(defaults);
 		prefs.edit().putBoolean(KEY_INITIALIZED, true).apply();
 		KeydroidxLog.i(TAG, "默认组件写入完成，共 " + defaults.size() + " 个");
-	}
-
-	/** 按优先级查找第一个已安装的音乐应用，返回 "pkg/cls" 格式。未找到返回 null。 */
-	private static String findMusicApp(Context ctx) {
-		PackageManager pm = ctx.getPackageManager();
-		for (String[] entry : MUSIC_APP_PRIORITY) {
-			String pkg = entry[0];
-			try {
-				pm.getPackageInfo(pkg, 0);
-			} catch (PackageManager.NameNotFoundException e) {
-				KeydroidxLog.w(TAG, "getPackageInfo failed: " + e.getMessage());
-				continue;
-			}
-			Intent launch = pm.getLaunchIntentForPackage(pkg);
-			if (launch == null || launch.getComponent() == null) continue;
-			return launch.getComponent().getPackageName() + "/" + launch.getComponent().getClassName();
-		}
-		return null;
-	}
-
-	/** 通过 appKey ("pkg/cls") 获取应用显示名。 */
-	private static String findMusicLabel(Context ctx, String appKey) {
-		PackageManager pm = ctx.getPackageManager();
-		for (String[] entry : MUSIC_APP_PRIORITY) {
-			String pkg = entry[0];
-			String label = entry[1];
-			if (appKey.startsWith(pkg + "/")) return label;
-		}
-		return "音乐";
 	}
 
 	/** 读取全部已添加组件，按存储顺序返回。 */
