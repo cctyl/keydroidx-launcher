@@ -2101,8 +2101,11 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 
 		int iconBase = Math.round(22 * iconScale);
 		int cellW = Math.round(36 * iconScale);
-		int cellH = Math.round(34 * iconScale);
+		// 高度按「图标 + 四周 padding + 2dp 呼吸」实测收紧（原 34×iconScale 在大
+		// iconScale 下比内容多出约 5dp 垂直富余，gravity 居中摊到上下，托盘上下
+		// 各出现明显空条），托盘背景高度随之收紧。
 		int padding = Math.max(1, Math.round(4 * iconScale));
+		int cellH = iconBase + padding * 2 + Math.round(2 * iconScale);
 
 		LinearLayout cell = new LinearLayout(ctx);
 		cell.setLayoutParams(new LinearLayout.LayoutParams(KeydroidxDimens.dp(getResources(), cellW), KeydroidxDimens.dp(getResources(), cellH)));
