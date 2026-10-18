@@ -23,7 +23,6 @@ import android.telephony.TelephonyManager;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.RequiresApi;
@@ -56,8 +55,6 @@ public class StatusBarController {
 	private ImageView ivSignal1, ivSignal2, ivWifi, ivBluetooth, ivAirplane, ivBattery;
 	private KeydroidxBatteryDrawable batteryDrawable;
 	private LinearLayout sim1Container, sim2Container;
-	private TextView tvCarrier1, tvCarrier2;
-	private View simCarrierContainer;
 	private TelephonyManager telephonyManager;
 	private SubscriptionManager subscriptionManager;
 	private WifiManager wifiManager;
@@ -90,7 +87,6 @@ public class StatusBarController {
 		public void onChange(boolean selfChange) {
 			updateAirplane();
 			updateWifi();
-			updateCarriers();
 			refreshSignals();
 		}
 	};
@@ -104,7 +100,6 @@ public class StatusBarController {
 			} else if (Intent.ACTION_AIRPLANE_MODE_CHANGED.equals(action)) {
 				updateAirplane();
 				updateWifi();
-				updateCarriers();
 				refreshSignals();
 			} else if (WifiManager.RSSI_CHANGED_ACTION.equals(action)
 					|| WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)
@@ -131,9 +126,6 @@ public class StatusBarController {
 		ivBattery = activity.findViewById(R.id.ivBattery);
 		sim1Container = activity.findViewById(R.id.sim1Container);
 		sim2Container = activity.findViewById(R.id.sim2Container);
-		tvCarrier1 = activity.findViewById(R.id.tvCarrier1);
-		tvCarrier2 = activity.findViewById(R.id.tvCarrier2);
-		simCarrierContainer = activity.findViewById(R.id.simCarrierContainer);
 
 		telephonyManager = (TelephonyManager) activity.getSystemService(Context.TELEPHONY_SERVICE);
 		// SubscriptionManager 仅在 API 22+ 存在（双卡订阅），API 19 无此类，
@@ -156,7 +148,6 @@ public class StatusBarController {
 		updateAirplane();
 		updateWifi();
 		updateBluetooth();
-		updateCarriers();
 		updateBattery();
 		updatePowerSaveMode();
 
@@ -184,7 +175,6 @@ public class StatusBarController {
 				public void onSubscriptionsChanged() {
 					KeydroidxLog.d(TAG, "onSubscriptionsChanged -> reregister");
 					registerSignalListeners();
-					updateCarriers();
 				}
 			};
 			subscriptionManager.addOnSubscriptionsChangedListener(subListener);
@@ -196,23 +186,6 @@ public class StatusBarController {
 	public void onPermissionGranted() {
 		KeydroidxLog.d(TAG, "onPermissionGranted -> reregister");
 		registerSignalListeners();
-		updateCarriers();
-	}
-
-	/**
-	 * 运营商视图随桌面碎片重建后重新绑定并立即刷新。
-	 * <p>
-	 * 运营商视图（simCarrierContainer/tvCarrier1/tvCarrier2）自 2026-10 起从共用顶栏
-	 * 迁入桌面大时钟区（fragment_keydroidx_desktop.xml），而桌面页切换用 replace——
-	 * 返回桌面时碎片视图整体重建，但 Activity 的 onResume/start() 不会重跑，
-	 * 成员里持有的旧视图引用已 detach，直接刷会写进旧视图。由桌面碎片的
-	 * {@code onPageCreated} 调用本方法完成重绑 + 立即刷新。
-	 */
-	public void refreshCarrierViews() {
-		tvCarrier1 = activity.findViewById(R.id.tvCarrier1);
-		tvCarrier2 = activity.findViewById(R.id.tvCarrier2);
-		simCarrierContainer = activity.findViewById(R.id.simCarrierContainer);
-		updateCarriers();
 	}
 
 	/** 取消监听与广播。需在 Activity 的 onPause 中调用。 */
@@ -290,7 +263,7 @@ public class StatusBarController {
 							: telephonyManager;
 					tm.listen(getListener(slotIndex),
 							PhoneStateListener.LISTEN_SIGNAL_STRENGTHS);
-					// 记录每个槽位对应的 TM，供读取运营商名/就绪判断使用。
+					// 记录每个槽位对应的 TM，供就绪判断使用。
 					if (slotIndex == 0) {
 						probeTm1 = tm;
 					} else {
@@ -426,7 +399,7 @@ public class StatusBarController {
 		KeydroidxLog.d(TAG, "probeSubIds ready=" + ready.size());
 		if (ready.isEmpty()) {
 			telephonyManager.listen(listener1, PhoneStateListener.LISTEN_SIGNAL_STRENGTHS);
-			// 仍将默认 TM 赋给 probeTm1，使运营商名至少能读到第一张卡。
+			// 仍将默认 TM 赋给 probeTm1，供槽位就绪判断使用。
 			probeTm1 = telephonyManager;
 			pollTmSignal(telephonyManager, listener1);
 			return;
@@ -488,97 +461,6 @@ public class StatusBarController {
 			pollHandler.removeCallbacks(cellInfoPoller);
 			cellInfoPoller = null;
 		}
-	}
-
-	/**
-	 * 始终显示运营商行（避免顶部栏出现空白浪费）。
-	 *   - 双卡：分别显示两张卡的运营商名
-	 *   - 单卡：仅 tvCarrier1 显示运营商名
-	 *   - 飞行模式：tvCarrier1 显示「飞行模式」（仅一份，tvCarrier2 置空，
-	 *     重复两遍既浪费宽度也让顶栏信息显得冗余）
-	 *   - 无 SIM：tvCarrier1 显示「无 SIM」
-	 * 优先用网络运营商名，回退到 SIM 卡中的 SPN，都读不到则按状态填占位文字。
-	 */
-	@SuppressLint("MissingPermission")
-	private void updateCarriers() {
-		if (simCarrierContainer == null) {
-			return;
-		}
-		simCarrierContainer.setVisibility(View.VISIBLE);
-
-		boolean airplane = isAirplaneModeOn();
-		if (airplane) {
-			// 飞行模式：仅 tvCarrier1 标一份「飞行模式」，第二槽位置空
-			setCarrierOrFallback(tvCarrier1, null, "飞行模式");
-			if (tvCarrier2 != null) {
-				tvCarrier2.setText("");
-			}
-			return;
-		}
-
-		// 每个卡槽独立判断：该卡槽无 SIM（或未就绪）显示「无SIM」，有卡则显示运营商名。
-		// 仅当设备确为双卡时，第二卡槽才参与显示，避免单卡设备出现幽灵「无SIM」。
-		boolean dual = getPhoneCount() >= 2;
-		KeydroidxLog.d(TAG, "updateCarriers dual=" + dual
-				+ " probeTm1=" + (probeTm1 != null) + " probeTm2=" + (probeTm2 != null));
-		updateCarrierSlot(tvCarrier1, probeTm1);
-		if (dual) {
-			updateCarrierSlot(tvCarrier2, probeTm2);
-		} else if (tvCarrier2 != null) {
-			tvCarrier2.setText("");
-		}
-	}
-
-	@SuppressLint("MissingPermission")
-	private void setCarrierOrFallback(TextView tv, TelephonyManager tm, String fallback) {
-		if (tv == null) return;
-		String name = null;
-		if (tm != null) {
-			name = tm.getNetworkOperatorName();
-			if (name == null || name.isEmpty()) {
-				name = tm.getSimOperatorName();
-			}
-		}
-		tv.setText((name == null || name.isEmpty()) ? fallback : name);
-	}
-
-	/** 单个卡槽的运营商显示：无 SIM/未就绪 → 「无SIM」，有卡则优先网络名再回退 SPN。 */
-	@SuppressLint("MissingPermission")
-	private void updateCarrierSlot(TextView tv, TelephonyManager tm) {
-		if (tv == null) return;
-		// 未检测到该卡槽的 TM，或 SIM 未就绪（无卡/未识别）→ 显示「无SIM」
-		int simState = TelephonyManager.SIM_STATE_UNKNOWN;
-		if (tm != null) {
-			try {
-				simState = tm.getSimState();
-			} catch (Exception e) {
-				KeydroidxLog.w(TAG, "updateCarrierSlot getSimState failed", e);
-			}
-		}
-		if (tm == null || simState != TelephonyManager.SIM_STATE_READY) {
-			KeydroidxLog.d(TAG, "updateCarrierSlot: 无 SIM（tm=" + (tm != null) + " state=" + simState + "）");
-			tv.setText("无SIM");
-			return;
-		}
-		String name = tm.getNetworkOperatorName();
-		if (name == null || name.isEmpty()) {
-			name = tm.getSimOperatorName();
-		}
-		KeydroidxLog.d(TAG, "updateCarrierSlot: 运营商=" + (name == null ? "" : name));
-		tv.setText((name == null || name.isEmpty()) ? "" : name);
-	}
-
-	/** 读取设备 SIM 卡槽数量（用于决定是否显示第二卡槽）。 */
-	@SuppressLint("MissingPermission")
-	private int getPhoneCount() {
-		try {
-			if (Build.VERSION.SDK_INT >= 23 && telephonyManager != null) {
-				return telephonyManager.getPhoneCount();
-			}
-		} catch (Exception e) {
-			KeydroidxLog.w(TAG, "getPhoneCount failed", e);
-		}
-		return 1;
 	}
 
 	// ── 电量 ──
@@ -700,7 +582,7 @@ public class StatusBarController {
 	}
 
 	/**
-	 * 判断指定卡槽是否有就绪的 SIM（与 updateCarrierSlot 的就绪口径一致）。
+	 * 判断指定卡槽是否有就绪的 SIM。
 	 * <p>
 	 * 优先用该槽位注册信号监听时记录的 TelephonyManager（probeTm1/probeTm2）读
 	 * getSimState()；缺失时 API 22+ 用 SubscriptionManager 按 slot 查活动订阅兜底

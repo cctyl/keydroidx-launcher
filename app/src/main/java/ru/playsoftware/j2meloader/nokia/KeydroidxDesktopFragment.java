@@ -43,6 +43,7 @@ import android.os.Looper;
 import android.os.StatFs;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -104,6 +105,9 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 	private TextView tvDesktopClock;
 	private TextView tvDesktopDate;
 	private TextView tvDesktopLunar;
+	/** 时钟区容器与右侧日期列引用：大时钟宽度自适应时测量可用宽度用。 */
+	private LinearLayout clockPanel;
+	private LinearLayout clockTextColumn;
 	/** 日期行当前文本缓存：分钟 tick 只在跨天时重设一次日期与农历，避免重复 setText。 */
 	private String lastDateText = "";
 	/** 分钟级 tick：对齐下一分钟边界，onResume 启动、onPause 停止。 */
@@ -263,12 +267,12 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 		tvDesktopClock = view.findViewById(R.id.tvDesktopClock);
 		tvDesktopDate = view.findViewById(R.id.tvDesktopDate);
 		tvDesktopLunar = view.findViewById(R.id.tvDesktopLunar);
+		clockPanel = view.findViewById(R.id.clockPanel);
+		clockTextColumn = view.findViewById(R.id.clockTextColumn);
 		// 缓存生命周期 = 视图生命周期：碎片 replace 后视图重建（带 XML 占位文案），
 		// lastDateText 仍为今天会导致首次刷新被去重跳过、占位假日期残留（跨天才自愈），故先重置
 		lastDateText = "";
 		refreshClockTexts();
-		// 运营商视图在大时钟区内：碎片 replace 重建后旧引用失效，重绑并立即刷新一次
-		((KeydroidxDesktopActivity) requireActivity()).refreshCarrierViews();
 
 		// 点线分割线（快捷栏下方分割线已随托盘化移除，仅剩开关栏上方一条）
 		View toggleDivider = view.findViewById(R.id.quickToggleDivider);
@@ -362,6 +366,60 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 			// 农历转换失败时降级为只显示「星期X」（工具类内部保证非 null）
 			tvDesktopLunar.setText(KeydroidxLunarCalendar.toWeekLunarText(now));
 		}
+		fitClockToAvailableWidth();
+	}
+
+	/**
+	 * 大时钟宽度自适应放大：运营商行移除后，让大时钟在时钟区内尽量撑满可用宽度。
+	 * <p>
+	 * 可用宽度 = clockPanel 内容宽 − 右侧日期/农历列的实测文本宽 − 间距与安全余量
+	 * （右列 layout_weight=1 占满剩余宽度，其列宽不反映文本实际宽度，必须按
+	 * paint.measureText 实测，否则 avail 会退化成当前时钟宽度而自锁）。
+	 * <p>
+	 * 基准字号仍是 keydroidx_font_display × fontScale（KeydroidxFontManager 的
+	 * designPx tag 不被覆盖）：在当前字号上按 avail/textW 等比放大，并以
+	 * display Token 的 1.5 倍基准（24sp × fontScale）为绝对上限——大 fontScale
+	 * 下倍数自适应会得出夸张结果（如 1.8x 时超 3 倍），由绝对上限兜底，
+	 * 保证「变大但协调」。字号用 setTextSize(PX) 直接设置、不写 tag，因此
+	 * 「设置 → 字体大小」就地重应用（applyFontChangeInPlace）把字号重置回基准后，
+	 * 下一次分钟 tick 会自动重新放大，无漂移、无需额外通知。
+	 */
+	private void fitClockToAvailableWidth() {
+		if (tvDesktopClock == null || clockPanel == null) return;
+		tvDesktopClock.post(new Runnable() {
+			@Override
+			public void run() {
+				if (tvDesktopClock == null || clockPanel == null) return;
+				int panelW = clockPanel.getWidth();
+				if (panelW <= 0) return;
+				float density = getResources().getDisplayMetrics().density;
+				float padH = clockPanel.getPaddingLeft() + clockPanel.getPaddingRight();
+				// 右列 layout_marginStart=4dp（XML），另留 2dp 安全余量防测量误差溢出换行
+				float gap = 6f * density;
+				float rightTextW = 0f;
+				if (tvDesktopDate != null) {
+					rightTextW = Math.max(rightTextW, tvDesktopDate.getPaint()
+							.measureText(tvDesktopDate.getText().toString()));
+				}
+				if (tvDesktopLunar != null) {
+					rightTextW = Math.max(rightTextW, tvDesktopLunar.getPaint()
+							.measureText(tvDesktopLunar.getText().toString()));
+				}
+				float avail = panelW - padH - gap - rightTextW;
+				String text = tvDesktopClock.getText().toString();
+				if (avail <= 0 || text.isEmpty()) return;
+				float textW = tvDesktopClock.getPaint().measureText(text);
+				if (textW <= 0) return;
+				float cur = tvDesktopClock.getTextSize();
+				// 绝对上限：display Token(16sp) 的 1.5 倍基准 × fontScale。
+				// 倍数自适应（avail/textW）只在小基准字号下生效；大 fontScale 下
+				// 由上限兜底，避免时钟被放大到挤占组件区、与整体比例失调。
+				float maxPx = 24f * density * KeydroidxFontManager.getFontScale();
+				float target = Math.min(cur * avail / textW, maxPx);
+				if (Math.abs(target - cur) < 0.5f) return;
+				tvDesktopClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, target);
+			}
+		});
 	}
 
 	@Override

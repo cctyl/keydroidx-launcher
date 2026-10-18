@@ -6,8 +6,8 @@
      左簇（statusClusterLeft）= 双卡信号，右簇（statusClusterRight）= WiFi/蓝牙/飞行模式 + 电池（最右）。
      图标与时间冲突时由 KeydroidxBaseActivity 注册的全局布局监听平移时间避让，
      任何图标组合下时间都不与图标重叠。
-     原第二行双卡运营商名已移除：只在桌面大时钟区显示（见 fragment_keydroidx_desktop.xml
-     的 simCarrierContainer），StatusBarController 按 id 查找，其它页找不到时自动跳过。
+     双卡运营商名显示已整体移除（2026-10）：顶栏与桌面时钟区均不再显示，SIM 状态
+     由信号组图标（含空格渲染）表达。
      界面名统一显示在底部菜单栏中间，顶部不再显示标题。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
