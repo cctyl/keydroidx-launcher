@@ -17,6 +17,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -117,10 +118,17 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 	private static final float[] FONT_SCALES = {0.85f, 1.0f, 1.15f, 1.3f, 1.5f, 1.8f, 2.0f};
 	private static final String[] FONT_LABELS = {"较小 (0.85x)", "标准 (1.0x)", "较大 (1.15x)", "特大 (1.3x)", "超大 (1.5x)", "巨大 (1.8x)", "极巨 (2.0x)"};
 
+	/** 触屏模式项在「按键与操作」分组中的索引。 */
+	private static final int KEYS_INDEX_TOUCH_MODE = 2;
+
 	private int group;
 	private String[] itemIcons;
 	private String[] itemNames;
 	private TextView[] tvNames;
+	private ImageView[] ivIcons;
+	private TextView[] tvArrows;
+	/** 每行名称下方的原因小字（仅不可用项显示，如屏幕过小时的触屏模式）。 */
+	private TextView[] tvHints;
 
 	public static KeydroidxSettingsGroupFragment newInstance(int group) {
 		KeydroidxSettingsGroupFragment f = new KeydroidxSettingsGroupFragment();
@@ -164,6 +172,9 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 
 		itemViews = new View[itemNames.length];
 		tvNames = new TextView[itemNames.length];
+		ivIcons = new ImageView[itemNames.length];
+		tvArrows = new TextView[itemNames.length];
+		tvHints = new TextView[itemNames.length];
 		for (int i = 0; i < itemNames.length; i++) {
 			LinearLayout row = new LinearLayout(requireContext());
 			row.setOrientation(LinearLayout.HORIZONTAL);
@@ -186,15 +197,33 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 			// 间距
 			row.addView(spaceView(KeydroidxDimens.dp(getResources(), 8), 1));
 
+			// 文本列：名称 + 其下方的原因小字（仅不可用项显示）
+			LinearLayout textColumn = new LinearLayout(requireContext());
+			textColumn.setOrientation(LinearLayout.VERTICAL);
+			textColumn.setLayoutParams(new LinearLayout.LayoutParams(
+					0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
 			// 名称（动态：字体大小档位 / 日志开关状态 / 默认桌面状态）
 			TextView tvName = new TextView(requireContext());
 			tvName.setLayoutParams(new LinearLayout.LayoutParams(
-					0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+					LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 			tvName.setText(getItemDisplayName(i));
 			tvName.setTextColor(0xFFFFFFFF);
 			KeydroidxFontManager.textSize(tvName, 12);
 			tvNames[i] = tvName;
-			row.addView(tvName);
+			ivIcons[i] = ivIcon;
+			textColumn.addView(tvName);
+
+			// 原因小字：默认隐藏，由 refreshRowState 在禁用时填充并显示
+			TextView tvHint = new TextView(requireContext());
+			tvHint.setLayoutParams(new LinearLayout.LayoutParams(
+					LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+			tvHint.setTextColor(0xFF8A94A0);
+			KeydroidxFontManager.textSize(tvHint, 9);
+			tvHint.setVisibility(View.GONE);
+			tvHints[i] = tvHint;
+			textColumn.addView(tvHint);
+			row.addView(textColumn);
 
 			// 箭头
 			TextView tvArrow = new TextView(requireContext());
@@ -203,16 +232,23 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 			tvArrow.setText(">");
 			tvArrow.setTextColor(0xFFAAAAAA);
 			KeydroidxFontManager.textSize(tvArrow, 13);
+			tvArrows[i] = tvArrow;
 			row.addView(tvArrow);
 
 			final int index = i;
 			row.setOnClickListener(v -> {
+				if (isItemDisabled(index)) {
+					// 不可按下：只提示原因，不移动焦点、不触发开关
+					Toast.makeText(requireContext(), getItemDisabledReason(index), Toast.LENGTH_LONG).show();
+					return;
+				}
 				setFocusIndex(index);
 				onSelect();
 			});
 
 			listLayout.addView(row);
 			itemViews[i] = row;
+			refreshRowState(i);
 		}
 
 		setFocusIndex(0);
@@ -239,9 +275,13 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 		if (group == GROUP_APPEARANCE && index == 4) {
 			return "图标包：" + iconPackDisplayName();
 		}
-		if (group == GROUP_KEYS && index == 2) {
-			return KeydroidxSettingsStorage.isTouchMode(requireContext())
-					? "触屏模式：开启" : "触屏模式：关闭";
+		if (group == GROUP_KEYS && index == KEYS_INDEX_TOUCH_MODE) {
+			if (!KeydroidxSettingsStorage.isTouchMode(requireContext())) {
+				return "触屏模式：关闭";
+			}
+			// 已开启但屏幕过小：键盘实际未挂载，需让用户知道并能进来关闭
+			return KeydroidxTouchWindowController.isTouchModeUsable(requireContext())
+					? "触屏模式：开启" : "触屏模式：开启（键盘已停用）";
 		}
 		if (group == GROUP_SYSTEM && index == 0) {
 			return KeydroidxSettingsStorage.isFileLogEnabled(requireContext())
@@ -273,6 +313,56 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 					? "保活服务：开启" : "保活服务：关闭";
 		}
 		return itemNames[index];
+	}
+
+	/**
+	 * 该项是否不可用（置灰、不可按下、不可选中）。
+	 * <p>
+	 * 目前只有「触屏模式」会因屏幕过小而禁用：屏高减去虚拟键盘高度后不足
+	 * {@code KeydroidxTouchWindowController.MIN_MAIN_WINDOW_DP} 下限时，
+	 * 键盘会把界面压到无法操作（240x320 屏剩余仅 58dp）。
+	 * 但<b>已开启时必须保持可点</b>，否则小屏用户将无法关闭触屏模式（只能卸载重装）。
+	 */
+	private boolean isItemDisabled(int index) {
+		if (group != GROUP_KEYS || index != KEYS_INDEX_TOUCH_MODE) return false;
+		if (KeydroidxSettingsStorage.isTouchMode(requireContext())) return false;
+		return !KeydroidxTouchWindowController.isTouchModeUsable(requireContext());
+	}
+
+	/** 禁用原因小字（与降级 Toast 同一口径，避免用户困惑）。 */
+	private String getItemDisabledReason(int index) {
+		if (group == GROUP_KEYS && index == KEYS_INDEX_TOUCH_MODE) {
+			return KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext());
+		}
+		return "";
+	}
+
+	/** 方向键循环导航跳过禁用项，实现「不可选中」。 */
+	@Override
+	protected boolean isItemSelectable(int index) {
+		return !isItemDisabled(index);
+	}
+
+	/** 刷新指定行的名称、置灰状态与原因小字。 */
+	private void refreshRowState(int index) {
+		if (tvNames == null || index < 0 || index >= tvNames.length || tvNames[index] == null) return;
+		boolean disabled = isItemDisabled(index);
+		tvNames[index].setText(getItemDisplayName(index));
+		tvNames[index].setTextColor(disabled ? 0xFF7A828C : 0xFFFFFFFF);
+		if (ivIcons != null && ivIcons[index] != null) {
+			ivIcons[index].setAlpha(disabled ? 0.45f : 1f);
+		}
+		if (tvArrows != null && tvArrows[index] != null) {
+			tvArrows[index].setTextColor(disabled ? 0xFF4A525C : 0xFFAAAAAA);
+		}
+		if (tvHints != null && tvHints[index] != null) {
+			if (disabled) {
+				tvHints[index].setText(getItemDisabledReason(index));
+				tvHints[index].setVisibility(View.VISIBLE);
+			} else {
+				tvHints[index].setVisibility(View.GONE);
+			}
+		}
 	}
 
 	/** 当前全局图标包展示名（设置项文案；纯内存查询，未知外部包回退为包名） */
@@ -405,10 +495,19 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 	/** 切换触屏模式开关并立即生效。 */
 	private void toggleTouchMode(KeydroidxDesktopActivity host) {
 		boolean next = !KeydroidxSettingsStorage.isTouchMode(requireContext());
+		// 开启前拦截：屏幕过小会盖住整个界面（关闭不受限，保证用户永远能自救）
+		if (next && !KeydroidxTouchWindowController.isTouchModeUsable(requireContext())) {
+			String reason = KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext());
+			KeydroidxLog.w("SettingsGroup", "拒绝开启触屏模式: " + reason);
+			Toast.makeText(requireContext(), reason, Toast.LENGTH_LONG).show();
+			return;
+		}
 		host.setTouchModeEnabled(next);
 		KeydroidxLog.i("SettingsGroup", "触屏模式切换为: " + (next ? "开启" : "关闭"));
-		if (tvNames != null && tvNames.length > 2 && tvNames[2] != null) {
-			tvNames[2].setText(getItemDisplayName(2));
+		refreshRowState(KEYS_INDEX_TOUCH_MODE);
+		// 关闭后该项在小屏上转为禁用态，焦点不该继续停在它上面
+		if (isItemDisabled(KEYS_INDEX_TOUCH_MODE) && focusIndex == KEYS_INDEX_TOUCH_MODE) {
+			setFocusIndex(0);
 		}
 	}
 

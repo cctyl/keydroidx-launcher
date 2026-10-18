@@ -111,6 +111,16 @@
                     android:textColor="#9fb3d1"
                     android:textSize="@dimen/keydroidx_font_body" />
             </LinearLayout>
+
+            <!-- 触屏模式不可用原因（屏幕过小），由代码填充并显示 -->
+            <TextView
+                android:id="@+id/introTouchHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="#8a94a0"
+                android:textSize="@dimen/keydroidx_font_caption"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- RECORDING：分步录制提示 -->

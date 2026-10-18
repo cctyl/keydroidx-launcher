@@ -85,10 +85,10 @@ public abstract class KeydroidxListPageFragment extends KeydroidxPageFragment {
 		}
 		switch (direction) {
 			case KeydroidxKeyBinding.ACTION_UP:
-				setFocusIndex(focusIndex > 0 ? focusIndex - 1 : count - 1);
+				setFocusIndex(nextSelectableIndex(focusIndex, -1, count));
 				return true;
 			case KeydroidxKeyBinding.ACTION_DOWN:
-				setFocusIndex(focusIndex < count - 1 ? focusIndex + 1 : 0);
+				setFocusIndex(nextSelectableIndex(focusIndex, 1, count));
 				return true;
 			case KeydroidxKeyBinding.ACTION_LEFT:
 			case KeydroidxKeyBinding.ACTION_RIGHT:
@@ -96,6 +96,28 @@ public abstract class KeydroidxListPageFragment extends KeydroidxPageFragment {
 			default:
 				return false;
 		}
+	}
+
+	/**
+	 * 某一项是否可被方向键选中。默认全部可选中；子类可覆写把不可用项（如屏幕过小时
+	 * 禁用的「触屏模式」开关）排除在循环导航之外，实现「不可选中」。
+	 */
+	protected boolean isItemSelectable(int index) {
+		return true;
+	}
+
+	/**
+	 * 从 from 出发按 step（±1）循环查找下一个可选中项；全部不可选时返回原索引（焦点不动）。
+	 */
+	private int nextSelectableIndex(int from, int step, int count) {
+		if (count <= 0) return from;
+		for (int i = 1; i <= count; i++) {
+			int idx = (((from + step * i) % count) + count) % count;
+			if (isItemSelectable(idx)) {
+				return idx;
+			}
+		}
+		return from;
 	}
 
 	/**

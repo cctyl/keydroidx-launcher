@@ -14,6 +14,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
@@ -87,6 +88,65 @@ public final class KeydroidxTouchWindowController {
 			return point.y;
 		}
 		return context.getResources().getDisplayMetrics().heightPixels;
+	}
+
+	/**
+	 * 主窗口（被虚拟键盘压缩后）所需的最小可用高度 dp：
+	 * 顶栏 22dp + 底栏 24dp + 约 194dp 内容区，取自 240x320 设计基准的可操作下限。
+	 * <p>
+	 * 低于此值时虚拟键盘会把主界面压到无法操作（240x320 屏实测剩余仅 58dp，
+	 * 用户既看不到也点不到任何设置项，只能卸载重装）。此时一律降级为
+	 * 「不收缩窗口 + 不挂载键盘」，保证界面永远可用、设置永远可改。
+	 */
+	private static final int MIN_MAIN_WINDOW_DP = 240;
+
+	/** 降级提示节流时间戳：避免每次 onResume 重复弹 Toast。 */
+	private static long sLastDegradeToastMs = 0L;
+
+	/** 取 {屏高 dp, 键盘高 dp}，统一换算口径（density 与布局实测同源）。 */
+	private static int[] getScreenAndKeypadDp(Context context) {
+		float density = context.getResources().getDisplayMetrics().density;
+		if (density <= 0f) {
+			density = 1f;
+		}
+		return new int[]{
+				Math.round(getScreenTotalHeight(context) / density),
+				Math.round(getKeypadHeightPx(context) / density)
+		};
+	}
+
+	/** 当前屏幕上「屏高 − 键盘高」的剩余可用高度（dp）：即主窗口能被压缩到的高度。 */
+	public static int getAvailableMainWindowDp(Context context) {
+		if (context == null) return 0;
+		int[] dp = getScreenAndKeypadDp(context);
+		return dp[0] - dp[1];
+	}
+
+	/** 触屏模式在当前屏幕上是否可用：剩余高度足够承载主界面即可挂载键盘。 */
+	public static boolean isTouchModeUsable(Context context) {
+		return getAvailableMainWindowDp(context) >= MIN_MAIN_WINDOW_DP;
+	}
+
+	/** 触屏模式不可用的原因文案（设置页小字与降级 Toast 复用同一口径）。 */
+	public static String getTouchModeBlockReason(Context context) {
+		int[] dp = getScreenAndKeypadDp(context);
+		int available = dp[0] - dp[1];
+		return "屏幕过小：屏高 " + dp[0] + "dp，键盘需 " + dp[1] + "dp，剩余 " + available
+				+ "dp（至少需 " + MIN_MAIN_WINDOW_DP + "dp）";
+	}
+
+	/** 降级时提示一次（节流 5 秒），说明键盘未启用的原因，避免用户以为程序坏了。 */
+	private static void showDegradedToast(Context context) {
+		long now = SystemClock.uptimeMillis();
+		if (now - sLastDegradeToastMs < 5000L) return;
+		sLastDegradeToastMs = now;
+		try {
+			Toast.makeText(context.getApplicationContext(),
+					"屏幕过小，虚拟键盘已停用（可用高度不足 " + MIN_MAIN_WINDOW_DP + "dp），可在设置中关闭触屏模式",
+					Toast.LENGTH_LONG).show();
+		} catch (Exception e) {
+			KeydroidxLog.w(TAG, "降级提示 Toast 失败: " + e.getMessage(), e);
+		}
 	}
 
 	/**
@@ -164,15 +224,26 @@ public final class KeydroidxTouchWindowController {
 		WindowManager.LayoutParams p = window.getAttributes();
 		boolean touchMode = KeydroidxSettingsStorage.isTouchMode(activity);
 		if (touchMode) {
-			int keypadHeightPx = getKeypadHeightPx(activity);
-			int screenHeight = getScreenTotalHeight(activity);
-			p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-			p.width = WindowManager.LayoutParams.MATCH_PARENT;
-			p.height = Math.max(0, screenHeight - keypadHeightPx);
-			KeydroidxLog.d(TAG, "applyActivityWindowBounds: 触屏模式，主窗口高度设为 " + p.height + " (全屏总高 " + screenHeight + ")");
-			// 首帧布局后按窗口真实 top 偏移复核一次：部分 ROM 会把应用窗口整体下推
-			// 一个刘海/状态栏高度，导致窗口底边压到虚拟键盘之下（底栏被盖住）。
-			scheduleWindowBottomCorrection(activity, screenHeight, keypadHeightPx, 0);
+			if (!isTouchModeUsable(activity)) {
+				// 降级：屏幕太小（如 240x320），键盘会把界面压到无法操作。
+				// 只停止收缩与挂载，不改动用户的触屏模式设置，保证设置页仍可关闭它。
+				p.gravity = Gravity.FILL;
+				p.width = WindowManager.LayoutParams.MATCH_PARENT;
+				p.height = WindowManager.LayoutParams.MATCH_PARENT;
+				KeydroidxLog.w(TAG, "触屏模式降级：可用高度不足 -> " + getTouchModeBlockReason(activity)
+						+ "；主窗口保持全屏，不挂载虚拟键盘");
+				showDegradedToast(activity);
+			} else {
+				int keypadHeightPx = getKeypadHeightPx(activity);
+				int screenHeight = getScreenTotalHeight(activity);
+				p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+				p.width = WindowManager.LayoutParams.MATCH_PARENT;
+				p.height = Math.max(0, screenHeight - keypadHeightPx);
+				KeydroidxLog.d(TAG, "applyActivityWindowBounds: 触屏模式，主窗口高度设为 " + p.height + " (全屏总高 " + screenHeight + ")");
+				// 首帧布局后按窗口真实 top 偏移复核一次：部分 ROM 会把应用窗口整体下推
+				// 一个刘海/状态栏高度，导致窗口底边压到虚拟键盘之下（底栏被盖住）。
+				scheduleWindowBottomCorrection(activity, screenHeight, keypadHeightPx, 0);
+			}
 		} else {
 			p.gravity = Gravity.FILL;
 			p.width = WindowManager.LayoutParams.MATCH_PARENT;
@@ -211,6 +282,22 @@ public final class KeydroidxTouchWindowController {
 				int topOffsetPx = Math.max(0, location[1]);
 				int keypadTopPx = screenHeightPx - keypadHeightPx;
 				int desiredHeightPx = Math.max(0, keypadTopPx - topOffsetPx);
+				// 二次兜底：扣除刘海/状态栏偏移后若主窗口已不足最小可用高度（小屏 + 刘海机），
+				// 直接回滚为全屏并卸载键盘，避免界面被压到无法操作。
+				float density = activity.getResources().getDisplayMetrics().density;
+				if (density <= 0f) density = 1f;
+				if (desiredHeightPx < MIN_MAIN_WINDOW_DP * density) {
+					WindowManager.LayoutParams full = window.getAttributes();
+					full.gravity = Gravity.FILL;
+					full.width = WindowManager.LayoutParams.MATCH_PARENT;
+					full.height = WindowManager.LayoutParams.MATCH_PARENT;
+					window.setAttributes(full);
+					detachKeypadWindow(activity);
+					KeydroidxLog.w(TAG, "触屏模式二次降级：校正后高度 " + desiredHeightPx
+							+ "px 不足 " + MIN_MAIN_WINDOW_DP + "dp -> " + getTouchModeBlockReason(activity));
+					showDegradedToast(activity);
+					return;
+				}
 				WindowManager.LayoutParams lp = window.getAttributes();
 				int currentHeightPx = lp.height;
 				if (Math.abs(currentHeightPx - desiredHeightPx) > 1) {
@@ -264,7 +351,8 @@ public final class KeydroidxTouchWindowController {
 		applyImmersiveNavigationBars(window, touchMode);
 
 		if (touchMode) {
-			int keypadHeightPx = getKeypadHeightPx(context);
+			// 屏幕过小降级时键盘并未挂载，弹窗不该再抬升，否则底部会空出一大块
+			int keypadHeightPx = isTouchModeUsable(context) ? getKeypadHeightPx(context) : 0;
 			window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
 			window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
 			window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
@@ -306,7 +394,8 @@ public final class KeydroidxTouchWindowController {
 	 */
 	public static void attachKeypadWindow(Activity activity) {
 		if (activity == null || activity.isFinishing()) return;
-		if (!KeydroidxSettingsStorage.isTouchMode(activity)) {
+		if (!KeydroidxSettingsStorage.isTouchMode(activity) || !isTouchModeUsable(activity)) {
+			// 非触屏模式，或屏幕过小（键盘会盖住整个界面）：一律确保键盘未挂载
 			detachKeypadWindow(activity);
 			return;
 		}
@@ -318,7 +407,7 @@ public final class KeydroidxTouchWindowController {
 
 		decorView.post(() -> {
 			if (activity.isFinishing() || activity.isDestroyed()) return;
-			if (!KeydroidxSettingsStorage.isTouchMode(activity)) return;
+			if (!KeydroidxSettingsStorage.isTouchMode(activity) || !isTouchModeUsable(activity)) return;
 
 			// 若已有挂载在旧 Activity 上的窗口，先清理；若已挂载在当前 Activity 则幂等保持，避免闪烁
 			if (sCurrentKeypadView != null) {

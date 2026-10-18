@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -86,6 +87,7 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 	private View doneLayout;
 	private View introBind;
 	private View introSkip;
+	private TextView introTouchHint;
 	private TextView recordPrompt;
 	private TextView recordDesc;
 	private TextView recordProgress;
@@ -105,6 +107,7 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 		doneLayout = view.findViewById(R.id.doneLayout);
 		introBind = view.findViewById(R.id.introBind);
 		introSkip = view.findViewById(R.id.introSkip);
+		introTouchHint = view.findViewById(R.id.introTouchHint);
 		recordPrompt = view.findViewById(R.id.recordPrompt);
 		recordDesc = view.findViewById(R.id.recordDesc);
 		recordProgress = view.findViewById(R.id.recordProgress);
@@ -126,6 +129,13 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 			startRecording();
 		});
 		introSkip.setOnClickListener(v -> {
+			if (isTouchModeBlocked()) {
+				KeydroidxLog.w(TAG, "INTRO 触屏模式不可用，点击仅提示");
+				Toast.makeText(requireContext(),
+						KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext()),
+						Toast.LENGTH_LONG).show();
+				return;
+			}
 			introChoice = 1;
 			updateIntroHighlight();
 			chooseTouchMode();
@@ -160,6 +170,7 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 		doneLayout.setVisibility(View.GONE);
 		introChoice = 0;
 		updateIntroHighlight();
+		applyTouchModeAvailability();
 		if (stepBadge != null) stepBadge.setText("");
 		KeydroidxDesktopActivity host = (KeydroidxDesktopActivity) requireActivity();
 		host.refreshPageBar();
@@ -169,6 +180,25 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 	private void updateIntroHighlight() {
 		introBind.setBackground(introChoice == 0 ? KeydroidxTheme.createSelectionDrawable(requireContext(), 4) : null);
 		introSkip.setBackground(introChoice == 1 ? KeydroidxTheme.createSelectionDrawable(requireContext(), 4) : null);
+	}
+
+	/** 屏幕过小时触屏模式不可用：向导第一轮即禁用该选项，避免「选了触屏被拦却顺带跳过按键绑定」。 */
+	private boolean isTouchModeBlocked() {
+		return !KeydroidxTouchWindowController.isTouchModeUsable(requireContext());
+	}
+
+	/** INTRO 首屏按可用性装配「触屏模式」选项：不可用时置灰并在选项下方显示原因小字。 */
+	private void applyTouchModeAvailability() {
+		if (introSkip == null || introTouchHint == null) return;
+		boolean blocked = isTouchModeBlocked();
+		introSkip.setAlpha(blocked ? 0.45f : 1f);
+		if (blocked) {
+			introTouchHint.setText(KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext()));
+			introTouchHint.setVisibility(View.VISIBLE);
+			KeydroidxLog.i(TAG, "INTRO 触屏模式不可用: " + introTouchHint.getText());
+		} else {
+			introTouchHint.setVisibility(View.GONE);
+		}
 	}
 
 	private void startRecording() {
@@ -370,6 +400,15 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 	}
 
 	private void chooseTouchMode() {
+		// 屏幕过小时虚拟键盘会盖住整个界面（240x320 屏剩余仅 58dp，用户无法再进设置关闭）。
+		// 所有入口都已在 INTRO 拦截，走到这里说明有遗漏路径——兜底：只提示并留在选择页，
+		// 绝不允许「选了触屏被拦却顺带跳过按键绑定」。
+		if (isTouchModeBlocked()) {
+			String reason = KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext());
+			KeydroidxLog.w(TAG, "向导拒绝开启触屏模式: " + reason);
+			Toast.makeText(requireContext(), reason, Toast.LENGTH_LONG).show();
+			return;
+		}
 		KeydroidxLog.i(TAG, "选择开启触屏模式");
 		if (getActivity() instanceof KeydroidxDesktopActivity) {
 			((KeydroidxDesktopActivity) getActivity()).setTouchModeEnabled(true);
@@ -384,6 +423,11 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 	@Override
 	public boolean onDirection(int direction) {
 		if (state == STATE_INTRO) {
+			if (introChoice == 0 && isTouchModeBlocked()) {
+				// 触屏模式在过小屏幕上被禁用：方向键切不过去，焦点留在「立即绑定」
+				KeydroidxLog.d(TAG, "INTRO 触屏模式不可用，方向键不切换");
+				return true;
+			}
 			introChoice = (introChoice == 0) ? 1 : 0;
 			updateIntroHighlight();
 			KeydroidxLog.d(TAG, "INTRO 切换选择 -> " + (introChoice == 0 ? "绑定" : "触屏模式"));
@@ -397,6 +441,13 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 		if (state == STATE_INTRO) {
 			if (inEntryDebounce()) {
 				KeydroidxLog.w(TAG, "INTRO 进入防抖中，忽略确认键（防连键误触）");
+				return true;
+			}
+			if (introChoice == 1 && isTouchModeBlocked()) {
+				KeydroidxLog.w(TAG, "INTRO 触屏模式不可用，忽略确认选择");
+				Toast.makeText(requireContext(),
+						KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext()),
+						Toast.LENGTH_LONG).show();
 				return true;
 			}
 			if (introChoice == 0) {
@@ -450,6 +501,13 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 				KeydroidxLog.w(TAG, "INTRO 进入防抖中，忽略右软键（防连键误触）");
 				return true;
 			}
+			if (isTouchModeBlocked()) {
+				KeydroidxLog.w(TAG, "INTRO 触屏模式不可用，右软键仅提示");
+				Toast.makeText(requireContext(),
+						KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext()),
+						Toast.LENGTH_LONG).show();
+				return true;
+			}
 			KeydroidxLog.i(TAG, "右软键 -> 触屏模式");
 			chooseTouchMode();
 			return true;
@@ -472,6 +530,13 @@ public class KeydroidxKeyBindWizardFragment extends KeydroidxPageFragment implem
 		if (state == STATE_INTRO) {
 			if (inEntryDebounce()) {
 				KeydroidxLog.w(TAG, "INTRO 进入防抖中，忽略返回键（防连键误触）");
+				return true;
+			}
+			if (isTouchModeBlocked()) {
+				KeydroidxLog.w(TAG, "INTRO 触屏模式不可用，返回键仅提示");
+				Toast.makeText(requireContext(),
+						KeydroidxTouchWindowController.getTouchModeBlockReason(requireContext()),
+						Toast.LENGTH_LONG).show();
 				return true;
 			}
 			KeydroidxLog.i(TAG, "返回键 -> 触屏模式");
