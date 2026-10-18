@@ -24,6 +24,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+import ru.playsoftware.j2meloader.BuildConfig;
 import ru.playsoftware.j2meloader.R;
 
 /**
@@ -215,6 +216,15 @@ public abstract class KeydroidxBaseActivity extends AppCompatActivity {
 		View bottomPanel = findViewById(R.id.bottomPanel);
 		if (bottomPanel != null) {
 			KeydroidxFontManager.applyFontToViewHierarchy(bottomPanel);
+		}
+		// Debug 构建水印（release 布局默认 GONE 不渲染）：底部软键栏右栏起始处
+		// 显示「DEBUG」，便于从用户反馈截图直接区分构建类型。
+		// findViewById 按布局存在性兜底——未包含 debugWatermark 的旧布局返回 null，静默跳过。
+		TextView debugWatermark = findViewById(R.id.debugWatermark);
+		if (debugWatermark != null && BuildConfig.DEBUG) {
+			debugWatermark.setText("DEBUG");
+			KeydroidxFontManager.applyFontToViewHierarchy(debugWatermark);
+			debugWatermark.setVisibility(View.VISIBLE);
 		}
 	}
 

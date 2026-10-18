@@ -4,6 +4,7 @@
      注意：三栏固定 weight=1 平分宽度，空文本时由代码用 INVISIBLE 隐藏
      （保留占位，保证中间标题始终居中；INVISIBLE 也不接收触摸，避免空按钮误触）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/bottomPanel"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -48,16 +49,39 @@
             android:textSize="@dimen/keydroidx_font_body"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/bottomRight"
+        <!-- 右栏：FrameLayout 承载右软键文本（靠 end）与 Debug 水印（靠 start，
+             即中间标题右侧的空位）。不改动三栏 weight，中间标题仍严格居中。
+             水印默认 GONE，仅 debug 构建由 KeydroidxBaseActivity 置 VISIBLE。 -->
+        <FrameLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="end"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:textColor="#64b5f6"
-            android:textSize="@dimen/keydroidx_font_small_title" />
+            android:layout_weight="1">
+
+            <TextView
+                android:id="@+id/bottomRight"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:textColor="#64b5f6"
+                android:textSize="@dimen/keydroidx_font_small_title" />
+
+            <TextView
+                android:id="@+id/debugWatermark"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="6dp"
+                android:visibility="gone"
+                android:alpha="0.7"
+                android:textColor="#FF5252"
+                android:textSize="@dimen/keydroidx_font_caption"
+                android:includeFontPadding="false"
+                android:importantForAccessibility="no"
+                tools:text="DEBUG"
+                tools:ignore="HardcodedText" />
+        </FrameLayout>
     </LinearLayout>
 </LinearLayout>
