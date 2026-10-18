@@ -411,15 +411,43 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 				float textW = tvDesktopClock.getPaint().measureText(text);
 				if (textW <= 0) return;
 				float cur = tvDesktopClock.getTextSize();
-				// 绝对上限：display Token(16sp) 的 1.5 倍基准 × fontScale。
+				// 绝对上限：display Token(16sp) 的 1.875 倍基准（30sp）× fontScale。
 				// 倍数自适应（avail/textW）只在小基准字号下生效；大 fontScale 下
-				// 由上限兜底，避免时钟被放大到挤占组件区、与整体比例失调。
-				float maxPx = 24f * density * KeydroidxFontManager.getFontScale();
+				// 由上限兜底。行盒高度由 pinClockLineHeight 单独压回栏内，
+				// 因此这里放大不会撑高横栏。
+				float maxPx = 30f * density * KeydroidxFontManager.getFontScale();
 				float target = Math.min(cur * avail / textW, maxPx);
-				if (Math.abs(target - cur) < 0.5f) return;
-				tvDesktopClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, target);
+				if (Math.abs(target - cur) >= 0.5f) {
+					tvDesktopClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, target);
+				}
+				pinClockLineHeight();
 			}
 		});
+	}
+
+	/**
+	 * 把大时钟的行盒压回横栏高度内（「栏高不变、字体填满」）。
+	 * <p>
+	 * 点阵字体（ArkPixel/FusionPixel）descent 度量异常大：数字字形贴着行盒顶部
+	 * 绘制，下方约 2/3 是纯空白。字号放大时行盒同比膨胀，会把 clockPanel 撑高、
+	 * 挤占下方组件区。这里以右列（日期/农历，字号独立于时钟）的实测高度为栏目标高，
+	 * 行盒超出部分用负 lineSpacing 裁掉——被裁的是行盒底部的空白，数字字形
+	 * 贴顶绘制不受影响。每次 fit 后调用：字号变化 → 行盒变化 → 重新压平。
+	 */
+	private void pinClockLineHeight() {
+		if (tvDesktopClock == null || clockTextColumn == null || clockPanel == null) return;
+		int targetH = clockTextColumn.getHeight();
+		if (targetH <= 0) return;
+		float padV = clockPanel.getPaddingTop() + clockPanel.getPaddingBottom();
+		float allowed = targetH - padV;
+		if (allowed <= 0) return;
+		// 净行高（剔除既有 spacing，保证重复调用幂等不叠加）
+		float natural = tvDesktopClock.getLineHeight() - tvDesktopClock.getLineSpacingExtra();
+		if (natural <= 0) return;
+		// 最多裁掉 35% 行盒：正常度量下远用不到这个上限，纯防御异常字体把数字裁伤
+		float spacing = Math.max(allowed - natural, -0.35f * natural);
+		if (Math.abs(spacing - tvDesktopClock.getLineSpacingExtra()) < 0.5f) return;
+		tvDesktopClock.setLineSpacing(spacing, 1f);
 	}
 
 	@Override
