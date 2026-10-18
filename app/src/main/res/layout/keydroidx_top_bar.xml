@@ -150,12 +150,17 @@
         </LinearLayout>
 
         <!-- 时钟：FrameLayout 上层绝对居中（与左右图标簇解耦）。
-             高度固定 15dp（与信号格/电池等高）+ gravity center：把字体行盒压平到内容高。
+             高度自适应（minHeight 15dp 保底与信号格/电池等高）：font_scale 放大后
+             固定 15dp 装不下放大的字形，数字上下被裁剪；改为 wrap_content 后行盒
+             随字号增长，时间始终完整显示。时钟被基类强制为系统默认粗体（点阵字体
+             descent 度量异常会撑高行盒，见 setupKeydroidxUi 注释），故放大时行高
+             仅按系统字体行高正常增长，不会异常撑高顶栏。
              左右图标挤压时由 KeydroidxBaseActivity 的全局布局监听用 translationX 平移避让。 -->
         <TextView
             android:id="@+id/tvTime"
             android:layout_width="wrap_content"
-            android:layout_height="15dp"
+            android:layout_height="wrap_content"
+            android:minHeight="15dp"
             android:layout_gravity="center"
             android:gravity="center"
             android:includeFontPadding="false"
