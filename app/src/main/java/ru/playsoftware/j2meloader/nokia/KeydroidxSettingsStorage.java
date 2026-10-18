@@ -60,6 +60,10 @@ public class KeydroidxSettingsStorage {
 	/**
 	 * 默认快捷应用清单（按用户期望的顺序）。
 	 * 前四项为系统隐式 Intent（相机/电话/短信/浏览器），后四项为已知包名应用。
+	 * <p>
+	 * 第二列只是<strong>回退名</strong>：解析成功后一律改用应用真名（见 {@link #addActionApp}），
+	 * 因为隐式 Intent（尤其 http://）可能解析到与表名无关的应用——
+	 * 实测无浏览器设备上 http 唯一响应者是「文本收发工具」，写死「浏览器」即名不符实。
 	 */
 	private static final String[][] DEFAULT_APPS = {
 			{"action_camera", "相机"},
@@ -113,7 +117,8 @@ public class KeydroidxSettingsStorage {
 	/**
 	 * 异步获取快捷栏应用列表（不阻塞主线程，供冷启动路径使用）。
 	 * - 已配置：同步解析 JSON（毫秒级，无 PackageManager 查询），直接回调；
-	 *   随后在后台校验一遍目标是否仍存在，若发现已卸载的残留项则清理后<b>再回调一次</b>
+	 *   随后在后台校验一遍目标是否仍存在并同步安卓项标签真名，
+	 *   若有失效项剔除或标签变更则<b>再回调一次</b>
 	 *   （详见 {@link #pruneUnavailableAsync}）；正常情况只有第一次回调。
 	 * - 首次未配置：在后台线程构建默认快捷应用（含 PackageManager 批量查询）并持久化，
 	 *   完成后回主线程回调。
@@ -124,8 +129,9 @@ public class KeydroidxSettingsStorage {
 		if (json != null) {
 			// 已配置：同步解析（毫秒级，无 IPC），立即回调
 			callback.onLoaded(parseShortcutApps(json));
-			// 随后后台校验一遍：卸载掉的应用不会通知本应用，这里兜底把它从快捷栏里剔掉。
-			// 有剔除时才回写并再次回调（触发快捷栏重建），正常情况下零写盘、零重建。
+			// 随后后台校验一遍：卸载掉的应用不会通知本应用，这里兜底把它从快捷栏里剔掉；
+			// 同时把安卓项标签同步为应用真名（自愈历史错误标签，如误标「浏览器」）。
+			// 有剔除或标签变更时才回写并再次回调（触发快捷栏重建），正常情况下零写盘、零重建。
 			pruneUnavailableAsync(callback);
 			return;
 		}
@@ -214,14 +220,16 @@ public class KeydroidxSettingsStorage {
 	}
 
 	/**
-	 * 后台校验已保存的快捷栏配置，把已卸载的应用剔除掉；有剔除时回写并回调清理后的列表。
+	 * 后台校验已保存的快捷栏配置：剔除已卸载应用 + 把安卓项标签同步为应用真名；
+	 * 有任何剔除/变更时回写并回调清理后的列表，零变更则不写盘不回调。
 	 * <p>
 	 * 快捷栏是 SharedPreferences 里的一份 JSON 快照，应用被卸载后不会有任何通知，
 	 * 快照里的条目会变成点不开的「幽灵图标」。这里在每次加载配置时按目标是否还存在过滤一次，
 	 * 覆盖全部卸载路径（功能表卸载、百宝箱卸载 JAR、桌面不可见期间被卸载），
 	 * 不依赖 {@link Intent#ACTION_PACKAGE_REMOVED} 是否送达。
 	 * <p>
-	 * 无失效项时既不写盘也不回调（避免无谓地重建快捷栏）。
+	 * 标签同步：历史版本生成的默认项曾把解析到的应用写死为「浏览器」等表名，
+	 * 且标签快照不随应用改名更新。这里按 PackageManager 当前真名纠正一次（自愈）。
 	 */
 	public void pruneUnavailableAsync(final OnShortcutAppsLoaded callback) {
 		if (callback == null) return;
@@ -235,13 +243,18 @@ public class KeydroidxSettingsStorage {
 					// 拿旧列表回写会把用户的选择覆盖掉
 					List<ShortcutApp> stored = parseShortcutApps(
 							prefs.getString(KEY_SHORTCUT_APPS, null));
-					cleaned = filterUnavailable(stored);
-					if (cleaned.size() == stored.size()) {
+					int storedSize = stored.size();
+					// 注意 ShortcutApp.equals 只比较 type+appKey，标签变更必须用 changeLog 显式记录，
+					// 否则会被误判为「无变更」而跳过写盘
+					List<String> changeLog = new ArrayList<>();
+					cleaned = syncShortcutLabels(filterUnavailable(stored), changeLog);
+					// 零剔除且零标签变更：不写盘、不回调，避免无谓的快捷栏重建
+					if (changeLog.isEmpty() && cleaned.size() == storedSize) {
 						return;
 					}
 					setShortcutApps(cleaned);
 				}
-				KeydroidxLog.i(TAG, "快捷栏已清理失效项，剩余 " + cleaned.size() + " 个");
+				KeydroidxLog.i(TAG, "快捷栏校验完成（剔除/标签同步），剩余 " + cleaned.size() + " 个");
 				mainHandler.post(new Runnable() {
 					@Override
 					public void run() {
@@ -277,6 +290,68 @@ public class KeydroidxSettingsStorage {
 					+ " 个，剔除: " + removed);
 		}
 		return kept;
+	}
+
+	/**
+	 * 把安卓快捷项的标签同步为 PackageManager 当前真名（自愈历史错误/过期标签）。
+	 * <strong>仅在后台线程调用</strong>——含 PackageManager IPC。
+	 * <p>
+	 * 背景：历史版本生成的默认项曾把隐式解析到的应用写死为「浏览器」等表名
+	 * （实测：无浏览器设备上 http:// 唯一响应者是「文本收发工具」，被错标为「浏览器」），
+	 * 且标签是一次性快照、应用改名后不更新。本方法按应用当前真名纠正。
+	 * J2ME 项的标签来自 J2ME 应用数据库，不在同步范围。
+	 *
+	 * @param changeLog 出参：每次标签变更追加一条「旧名 → 新名 (appKey)」描述；
+	 *                  {@link ShortcutApp#equals} 只比较 type+appKey，标签变更必须用它显式记录
+	 * @return 新列表（未变更的条目原样保留）；不改动入参
+	 */
+	private List<ShortcutApp> syncShortcutLabels(List<ShortcutApp> apps, List<String> changeLog) {
+		if (apps == null || apps.isEmpty()) return apps;
+		List<ShortcutApp> result = new ArrayList<>(apps.size());
+		PackageManager pm = context.getPackageManager();
+		for (ShortcutApp app : apps) {
+			String real = syncSingleShortcutLabel(pm, app);
+			if (real == null) {
+				result.add(app);
+				continue;
+			}
+			changeLog.add(app.label + " -> " + real + " (" + app.appKey + ")");
+			// label 为 final，走构造器替换；启动 Intent 解析失败时保持原对象不动，
+			// 避免把可启动项替换成点不开的空项
+			Intent launch = app.getLaunchIntent();
+			if (launch == null) {
+				KeydroidxLog.w(TAG, "标签待同步但启动 Intent 不可用，保留旧项: " + app.appKey);
+				result.add(app);
+			} else {
+				result.add(new ShortcutApp(ShortcutApp.TYPE_ANDROID, real, app.appKey, launch));
+			}
+		}
+		if (!changeLog.isEmpty()) {
+			KeydroidxLog.i(TAG, "快捷栏标签已同步真名 " + changeLog.size() + " 项: " + changeLog);
+		}
+		return result;
+	}
+
+	/** 取单个快捷项应显示的应用真名；与当前标签一致或无法确定时返回 null（表示无需替换）。 */
+	private String syncSingleShortcutLabel(PackageManager pm, ShortcutApp app) {
+		if (app.type != ShortcutApp.TYPE_ANDROID) return null;
+		String pkg = packageOf(app);
+		if (TextUtils.isEmpty(pkg)) return null;
+		String real;
+		try {
+			CharSequence cs = pm.getApplicationInfo(pkg, 0).loadLabel(pm);
+			real = cs != null ? cs.toString().trim() : null;
+		} catch (PackageManager.NameNotFoundException e) {
+			// 已卸载（会被 filterUnavailable 剔除），保持原标签即可
+			return null;
+		} catch (Throwable t) {
+			// 与 addPackageApp 同理：ROM 层 CTA 钩子可能对后台线程 PackageManager IPC 抛异常，
+			// 属环境问题记 w（不触发自动上报），保持原标签
+			KeydroidxLog.w(TAG, "读取应用真名失败，保留旧标签: " + pkg);
+			return null;
+		}
+		if (TextUtils.isEmpty(real) || real.equals(app.label)) return null;
+		return real;
 	}
 
 	/** 快捷项目标是否仍然存在。仅在后台线程调用。 */
@@ -429,13 +504,33 @@ public class KeydroidxSettingsStorage {
 			return;
 		}
 		ActivityInfo ai = ri.activityInfo;
+		// 标签用解析到的应用真名，禁止沿用表里的硬编码名：
+		// 隐式 Intent（尤其 action_browser 的 http://）可能解析到非预期应用
+		// （如实测：设备无浏览器时 http 唯一响应者是「文本收发工具」），
+		// 写死「浏览器」会让用户看到名不符实的快捷项。取不到真名才回退硬编码名。
+		String realLabel = null;
+		try {
+			CharSequence cs = ri.loadLabel(pm);
+			if (cs != null && cs.length() > 0) {
+				realLabel = cs.toString().trim();
+			}
+		} catch (Throwable t) {
+			// ROM 层 loadLabel 异常属环境问题：记 w 回退硬编码名，不触发自动上报
+			KeydroidxLog.w(TAG, "loadLabel 失败，回退默认名: " + label + " (" + ai.packageName + ")", t);
+		}
+		String displayLabel = (realLabel != null && !realLabel.isEmpty()) ? realLabel : label;
+		if (displayLabel.equals(label)) {
+			KeydroidxLog.i(TAG, "默认应用已加入: " + label + " -> " + ai.packageName + "/" + ai.name);
+		} else {
+			KeydroidxLog.i(TAG, "默认应用已加入: " + displayLabel + "（表名 " + label
+					+ "，已改用应用真名） -> " + ai.packageName + "/" + ai.name);
+		}
 		Intent launch = new Intent(Intent.ACTION_MAIN);
 		launch.addCategory(Intent.CATEGORY_LAUNCHER);
 		launch.setClassName(ai.packageName, ai.name);
 		launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
 		String appKey = ai.packageName + "/" + ai.name;
-		out.add(new ShortcutApp(ShortcutApp.TYPE_ANDROID, label, appKey, launch));
-		KeydroidxLog.i(TAG, "默认应用已加入: " + label + " -> " + appKey);
+		out.add(new ShortcutApp(ShortcutApp.TYPE_ANDROID, displayLabel, appKey, launch));
 	}
 
 	/** 根据 action key 构造对应的隐式 Intent */
