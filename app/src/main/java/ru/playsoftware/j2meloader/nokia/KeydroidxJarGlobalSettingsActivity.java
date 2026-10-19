@@ -1793,18 +1793,14 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			confirmShaderTune();
 			return;
 		}
-		KeydroidxLog.i(TAG, "打开说明");
-		// 配置管理动作已提升到主列表，左软键只承载当前行的长说明
+		KeydroidxLog.i(TAG, "查看本项说明");
+		// 左软键「说明」= 直接显示当前行的长文案（无说明时提示）
 		String description = currentRowDescription();
 		if (description == null) {
 			toast("当前项没有说明");
 			return;
 		}
-		List<KeydroidxOptionsDialog.OptionItem> items = new ArrayList<>();
-		String rowTitle = rowViews.get(focusIndex).def.title;
-		items.add(new KeydroidxOptionsDialog.OptionItem(0, "本项说明", true, false,
-				() -> showTextDialog(rowTitle, description)));
-		KeydroidxOptionsDialog.show(getSupportFragmentManager(), "说明", items);
+		showTextDialog(rowViews.get(focusIndex).def.title, description);
 	}
 
 	// ============================
