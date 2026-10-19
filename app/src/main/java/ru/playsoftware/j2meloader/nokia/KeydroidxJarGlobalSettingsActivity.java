@@ -517,7 +517,26 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		save.minHeightDp = 36;
 		rows.add(save);
 
+		// 9. 原版设置界面：按键机版尚未覆盖全部选项（如「系统属性」子页），
+		//    保留一个通往旧版 ConfigActivity 全局配置编辑器的入口作为兜底。
+		Row legacy = Row.nav(KeydroidxIcons.ICON_ADVANCED, "原版设置界面",
+				() -> "J2ME-Loader 原生界面（含全部选项）", this::openLegacySettings);
+		legacy.minHeightDp = 36;
+		rows.add(legacy);
+
 		return new Page("JAR 全局设置", rows, this::buildRootPage);
+	}
+
+	/**
+	 * 打开原版（旧版 J2ME-Loader 触屏表单）全局设置界面。
+	 * <p>本 Activity 与旧界面共享同一份全局 profile（{@link KeydroidxGlobalProfile#PROFILE_NAME}），
+	 * 进入前先落盘，避免新界面里刚改的值被旧界面读盘覆盖；
+	 * 返回时 {@link #onResume()} 会重新读盘并重建当前页，旧界面里的修改同样能带回来。
+	 */
+	private void openLegacySettings() {
+		KeydroidxLog.i(TAG, "打开原版设置界面");
+		persist();
+		KeydroidxGlobalProfile.openGlobalSettings(this);
 	}
 
 	/** 主列表摘要：读取全局 profile 当前值；失败时回退占位文案。 */
