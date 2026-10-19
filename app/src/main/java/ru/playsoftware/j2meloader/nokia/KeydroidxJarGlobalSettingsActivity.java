@@ -1,7 +1,9 @@
 package ru.playsoftware.j2meloader.nokia;
 
 import android.app.Dialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -36,6 +38,8 @@ import java.util.Locale;
 import java.util.Set;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
+import ru.playsoftware.j2meloader.settings.KeyMapperActivity;
+import ru.playsoftware.j2meloader.util.Constants;
 import io.github.cctyl.nokia.common.model.KeydroidxKeyAction;
 import io.github.cctyl.nokia.common.ui.KeydroidxFontManager;
 import io.github.cctyl.nokia.common.ui.KeydroidxIcons;
@@ -472,7 +476,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		font.minHeightDp = 40;
 		rows.add(font);
 		Row input = Row.nav(GROUP_ICONS[2], GROUP_TITLES[2], () -> subs[2],
-				() -> toast("「按键与输入」子页待实现（下一步）"));
+				() -> openPage(buildInputPage()));
 		input.minHeightDp = 40;
 		rows.add(input);
 		Row sys = Row.nav(GROUP_ICONS[3], GROUP_TITLES[3], () -> subs[3],
@@ -637,6 +641,193 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			rows.add(row);
 		}
 		return new Page("字号预设", rows, this::buildFontPresetPage);
+	}
+
+	// ============================
+	// 「按键与输入」二级页（14 行）
+	// 对应旧界面虚拟键盘组（显示键盘/布局/形状/触感/强制不透明/透明度/隐藏延迟/五种颜色）
+	// + 触屏输入开关 + 键位映射入口
+	// ============================
+
+	private Page buildInputPage() {
+		List<Row> rows = new ArrayList<>();
+		boolean touchMode = KeydroidxSettingsStorage.isTouchMode(this);
+
+		// 1. 显示虚拟键盘：旧界面在触屏模式下强制关闭且不可开启
+		rows.add(Row.toggle("显示虚拟键盘",
+				() -> touchMode ? "触屏模式下由全局独立键盘接管"
+						: (params != null && params.showKeyboard ? "已开启" : "已关闭"),
+				() -> !touchMode && params != null && params.showKeyboard,
+				() -> {
+					if (touchMode) {
+						toast("触屏模式下由全局独立键盘接管");
+						return;
+					}
+					if (params != null) {
+						params.showKeyboard = !params.showKeyboard;
+					}
+				}));
+
+		// 2. 按键布局（Nokia/SE、Siemens、Motorola、Custom）
+		rows.add(Row.nav(null, "按键布局",
+				() -> params == null ? "--" : choiceLabel(R.array.PREF_LAYOUT_ENTRIES, params.keyCodesLayout),
+				() -> {
+					if (params != null) {
+						showChoice("按键布局", R.array.PREF_LAYOUT_ENTRIES,
+								params.keyCodesLayout, v -> params.keyCodesLayout = v);
+					}
+				}));
+
+		// 3. 按键形状（椭圆/矩形/圆角矩形）
+		rows.add(Row.nav(null, "按键形状",
+				() -> params == null ? "--"
+						: choiceLabel(R.array.pref_button_shape_entries, params.vkButtonShape),
+				() -> {
+					if (params != null) {
+						showChoice("按键形状", R.array.pref_button_shape_entries,
+								params.vkButtonShape, v -> params.vkButtonShape = v);
+					}
+				}));
+
+		// 4. 触感反馈
+		rows.add(Row.toggle("触感反馈", () -> "按键按下时震动",
+				() -> params != null && params.vkFeedback,
+				() -> {
+					if (params != null) {
+						params.vkFeedback = !params.vkFeedback;
+					}
+				}));
+
+		// 5. 屏幕外按键强制不透明
+		rows.add(Row.toggle("屏幕外按键强制不透明", () -> "屏幕外的按键保持完全不透明",
+				() -> params != null && params.vkForceOpacity,
+				() -> {
+					if (params != null) {
+						params.vkForceOpacity = !params.vkForceOpacity;
+					}
+				}));
+
+		// 6. 透明度（旧界面 seekbar：0-255）
+		rows.add(Row.value("透明度", () -> "0–255，越大越不透明",
+				() -> params == null ? "--" : String.valueOf(params.vkAlpha),
+				delta -> {
+					if (params != null) {
+						params.vkAlpha = clamp(params.vkAlpha + delta * 5, 0, 255);
+					}
+				},
+				() -> showNumberEditor("透明度", params == null ? 64 : params.vkAlpha, 0, 255,
+						v -> {
+							if (params != null) {
+								params.vkAlpha = v;
+							}
+						})));
+
+		// 7. 隐藏延迟（0 或空 = 一直显示）
+		rows.add(Row.value("隐藏延迟", () -> "毫秒；0 表示一直显示",
+				() -> params == null ? "--"
+						: (params.vkHideDelay > 0 ? params.vkHideDelay + " ms" : "0（一直显示）"),
+				delta -> {
+					if (params != null) {
+						params.vkHideDelay = clamp(params.vkHideDelay + delta * 100, 0, 10000);
+					}
+				},
+				() -> showNumberEditor("隐藏延迟", params == null ? 0 : params.vkHideDelay, 0, 10000,
+						v -> {
+							if (params != null) {
+								params.vkHideDelay = v;
+							}
+						})));
+
+		// 8-12. 五种按键颜色（色板 + 自定义 HEX）
+		rows.add(Row.nav(null, "未按下背景色",
+				() -> params == null ? "--" : hexColor(params.vkBgColor),
+				() -> {
+					if (params != null) {
+						showColor("未按下背景色", params.vkBgColor, v -> params.vkBgColor = v);
+					}
+				}));
+		rows.add(Row.nav(null, "未按下文字色",
+				() -> params == null ? "--" : hexColor(params.vkFgColor),
+				() -> {
+					if (params != null) {
+						showColor("未按下文字色", params.vkFgColor, v -> params.vkFgColor = v);
+					}
+				}));
+		rows.add(Row.nav(null, "按下背景色",
+				() -> params == null ? "--" : hexColor(params.vkBgColorSelected),
+				() -> {
+					if (params != null) {
+						showColor("按下背景色", params.vkBgColorSelected,
+								v -> params.vkBgColorSelected = v);
+					}
+				}));
+		rows.add(Row.nav(null, "按下文字色",
+				() -> params == null ? "--" : hexColor(params.vkFgColorSelected),
+				() -> {
+					if (params != null) {
+						showColor("按下文字色", params.vkFgColorSelected,
+								v -> params.vkFgColorSelected = v);
+					}
+				}));
+		rows.add(Row.nav(null, "描边色",
+				() -> params == null ? "--" : hexColor(params.vkOutlineColor),
+				() -> {
+					if (params != null) {
+						showColor("描边色", params.vkOutlineColor, v -> params.vkOutlineColor = v);
+					}
+				}));
+
+		// 13. 启用触屏输入
+		rows.add(Row.toggle("启用触屏输入", () -> "允许触屏操作 JAR 界面",
+				() -> params != null && params.touchInput,
+				() -> {
+					if (params != null) {
+						params.touchInput = !params.touchInput;
+					}
+				}));
+
+		// 14. 键位映射：进入旧版键位映射编辑器（逻辑同 ConfigActivity.showKeyMappings）
+		rows.add(Row.nav(null, "键位映射", () -> "打开旧版键位映射编辑器",
+				this::openKeyMapper));
+
+		return new Page("按键与输入", rows, this::buildInputPage);
+	}
+
+	private String choiceLabel(int arrayRes, int index) {
+		String[] arr = getResources().getStringArray(arrayRes);
+		return index >= 0 && index < arr.length ? arr[index] : "--";
+	}
+
+	private String hexColor(int color) {
+		return String.format(Locale.US, "#%06X", color & 0xFFFFFF);
+	}
+
+	/** 通用取色：色板 + 自定义 HEX，选中后写回并刷新。 */
+	private void showColor(String title, int current, PickHandler onPick) {
+		KeydroidxColorPaletteDialog.show(this, title, current & 0xFFFFFF,
+				new KeydroidxColorPaletteDialog.Listener() {
+					@Override
+					public void onPick(int color) {
+						onPick.pick(color);
+						rebuildCurrentPage();
+					}
+
+					@Override
+					public void onCustom() {
+						showHexEditor(title, current & 0xFFFFFF, onPick);
+					}
+				});
+	}
+
+	/** 旧版键位映射编辑器：传配置目录与全局标记，逻辑同 ConfigActivity.showKeyMappings。 */
+	private void openKeyMapper() {
+		if (configDir == null) {
+			return;
+		}
+		Intent intent = new Intent(Constants.ACTION_EDIT_PROFILE, Uri.parse(configDir.getPath()),
+				this, KeyMapperActivity.class);
+		intent.putExtra(KeydroidxGlobalProfile.EXTRA_GLOBAL_PROFILE, true);
+		startActivity(intent);
 	}
 
 	// ============================
