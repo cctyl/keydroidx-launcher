@@ -110,6 +110,16 @@ public final class KeydroidxGlobalProfile {
 		context.startActivity(intent);
 	}
 
+	/**
+	 * 打开按键机版 JAR 全局设置（新界面，与旧版 {@link #openGlobalSettings} 并存供对比）。
+	 * 新版按 prototypes/jar-global-settings-v2-full.html 原型逐步实现：
+	 * 目前为分组主列表页，后续逐步接入二级页与弹窗。
+	 */
+	public static void openGlobalSettingsKeypad(Context context) {
+		ensureGlobalProfile(context);
+		context.startActivity(new Intent(context, KeydroidxJarGlobalSettingsActivity.class));
+	}
+
 	/** 判断当前 Intent 是否在编辑「全局 profile」（用于让 KeyMapperActivity 以桌面绑定为基线）。 */
 	public static boolean isGlobalProfile(Intent intent) {
 		return intent != null && intent.getBooleanExtra(EXTRA_GLOBAL_PROFILE, false);

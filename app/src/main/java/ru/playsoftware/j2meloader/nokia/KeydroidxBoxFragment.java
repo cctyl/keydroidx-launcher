@@ -281,7 +281,7 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 	private void buildGrid() {
 		if (appContainer == null) return;
 		appContainer.removeAllViews();
-		totalGridCells = 2 + appItems.size(); // 安装 + JAR 全局设置 + 已装应用
+		totalGridCells = 3 + appItems.size(); // 安装 + JAR 全局设置(旧) + JAR 设置·新 + 已装应用
 		int totalRows = (int) Math.ceil((double) totalGridCells / COLS);
 		gridCellViews = new View[totalGridCells];
 
@@ -317,11 +317,14 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 						// "安装" 入口
 						populateInstallCell(cell);
 					} else if (pos == 1) {
-						// "JAR 全局设置" 入口
+						// "JAR 全局设置" 入口（旧版，保留）
 						populateGlobalProfileCell(cell);
+					} else if (pos == 2) {
+						// "JAR 设置·新" 入口（按键机版，逐步实现中，供对比）
+						populateGlobalProfileV2Cell(cell);
 					} else {
 						// JAR 应用
-						AppItem app = appItems.get(pos - 2);
+						AppItem app = appItems.get(pos - 3);
 						populateAppCell(cell, app);
 					}
 					gridCellViews[pos] = cell;
@@ -393,6 +396,30 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 		tv.setLayoutParams(new LinearLayout.LayoutParams(
 				LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 		tv.setText("JAR 全局设置");
+		tv.setTextColor(0xFFFFFFFF);
+		KeydroidxFontManager.textSize(tv, 9);
+		tv.setSingleLine(true);
+		tv.setEllipsize(TextUtils.TruncateAt.END);
+		tv.setMaxWidth(KeydroidxDimens.dp(getResources(), 72));
+		cell.addView(tv);
+	}
+
+	/** 「JAR 设置·新」入口格：按键机版 JAR 全局设置（逐步实现中），与旧入口并存供对比。 */
+	private void populateGlobalProfileV2Cell(LinearLayout cell) {
+		ImageView iv = new ImageView(requireContext());
+		iv.setLayoutParams(new LinearLayout.LayoutParams(KeydroidxDimens.dp(getResources(), 36), KeydroidxDimens.dp(getResources(), 36)));
+		try {
+			Drawable icon = ContextCompat.getDrawable(requireContext(), R.drawable.s60_settings);
+			if (icon != null) iv.setImageDrawable(icon);
+		} catch (Exception ignored) {
+			KeydroidxLog.w(TAG, "setLayoutParams failed: " + ignored.getMessage());
+		}
+		cell.addView(iv);
+
+		TextView tv = new TextView(requireContext());
+		tv.setLayoutParams(new LinearLayout.LayoutParams(
+				LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+		tv.setText("JAR 设置·新");
 		tv.setTextColor(0xFFFFFFFF);
 		KeydroidxFontManager.textSize(tv, 9);
 		tv.setSingleLine(true);
@@ -666,14 +693,20 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 			return true;
 		}
 		if (focusIndex == 1) {
-			// JAR 全局设置
-			KeydroidxLog.i(TAG, "onSelect: JAR 全局设置");
+			// JAR 全局设置（旧版界面，保留）
+			KeydroidxLog.i(TAG, "onSelect: JAR 全局设置(旧)");
 			KeydroidxGlobalProfile.openGlobalSettings(requireContext());
+			return true;
+		}
+		if (focusIndex == 2) {
+			// JAR 设置·新（按键机版界面，逐步实现中）
+			KeydroidxLog.i(TAG, "onSelect: JAR 设置·新");
+			KeydroidxGlobalProfile.openGlobalSettingsKeypad(requireContext());
 			return true;
 		}
 
 		// JAR 应用 → 直接启动
-		int appIdx = focusIndex - 2;
+		int appIdx = focusIndex - 3;
 		if (appIdx >= 0 && appIdx < appItems.size()) {
 			AppItem app = appItems.get(appIdx);
 			KeydroidxLog.i(TAG, "onSelect: 直接启动 " + app.getTitle());
@@ -807,16 +840,16 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 			showSyncAllDialog();
 			return true;
 		}
-		// JAR 应用（focusIndex >= 2）→ 选项菜单
-		if (focusIndex >= 2) {
-			int appIdx = focusIndex - 2;
+		// JAR 应用（focusIndex >= 3）→ 选项菜单
+		if (focusIndex >= 3) {
+			int appIdx = focusIndex - 3;
 			if (appIdx >= 0 && appIdx < appItems.size()) {
 				AppItem app = appItems.get(appIdx);
 				showAppOptionsMenu(app);
 				return true;
 			}
 		}
-		// 安装 / JAR全局设置 → 左软键无反应
+		// 安装 / JAR全局设置 / JAR设置·新 → 左软键无反应
 		return false;
 	}
 
@@ -843,9 +876,9 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 
 	@Override
 	public String getSoftLeftText() {
-		// JAR 全局设置 → 左软键"同步全部"；JAR 应用→"选项"；安装 → 隐藏
+		// JAR 全局设置 → 左软键"同步全部"；JAR 应用→"选项"；安装 / JAR设置·新 → 隐藏
 		if (focusIndex == 1) return "同步全部";
-		return focusIndex >= 2 ? "选项" : null;
+		return focusIndex >= 3 ? "选项" : null;
 	}
 
 	@Override

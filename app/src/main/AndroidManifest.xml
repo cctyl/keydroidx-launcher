@@ -213,6 +213,12 @@
             </intent-filter>
         </activity>
         <activity android:name=".settings.KeyMapperActivity" android:exported="false" />
+        <!-- JAR 全局设置（按键机版）：与旧版 ConfigActivity 并存供对比，入口在百宝箱左软键菜单 -->
+        <activity
+            android:name=".nokia.KeydroidxJarGlobalSettingsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.KeydroidxDesktop" />
         <activity
             android:name=".filepicker.FilteredFilePickerActivity"
             android:exported="false"

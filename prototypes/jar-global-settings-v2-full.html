@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>JAR 全局设置 · 按键机化重设计 v2（全量）</title>
+<style>
+  :root{
+    --accent:#ff2e51; --bar:#212121; --bg:#fafafa; --card:#ffffff;
+    --txt:#000; --txt2:#5b6470; --dis:#9aa3ad; --div:#e3e6ea;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:#17181c; color:#dfe3e8; font-family:"Segoe UI","Microsoft YaHei",sans-serif; padding:24px;}
+  h1{font-size:20px; color:#fff;}
+  h2{font-size:15px; color:#fff; margin:26px 0 8px; border-left:3px solid var(--accent); padding-left:8px;}
+  h3{font-size:13px; color:#ffd0d9; margin:16px 0 6px;}
+  .meta{color:#8b93a0; font-size:12px; margin:6px 0 14px; line-height:1.6;}
+
+  /* 对照表 */
+  table.map{border-collapse:collapse; width:100%; font-size:11px; margin-bottom:14px;}
+  table.map th{background:#23262c; color:#fff; padding:5px 8px; border:1px solid #34383f; text-align:left; position:sticky; top:0;}
+  table.map td{border:1px solid #2e3238; padding:4px 8px; vertical-align:top; color:#c8cdd6;}
+  table.map td.id{color:#8b93a0; text-align:center; white-space:nowrap;}
+  table.map td.raw{color:#7fa3c8; font-family:Consolas,monospace; font-size:10px;}
+  table.map td.go{color:#ffd0d9; white-space:nowrap;}
+  table.map tr:hover td{background:#1f2127;}
+  .flag{color:#f7c948;}
+
+  table.conv{border-collapse:collapse; font-size:12px; margin-top:6px;}
+  table.conv td,table.conv th{border:1px solid #34383f; padding:5px 12px; text-align:left;}
+  table.conv th{background:#23262c; color:#fff; font-weight:600;}
+  pre.ia{background:#1f2127; border:1px solid #2c2f36; border-radius:6px; padding:12px 16px; font-size:12px; line-height:1.7; color:#c8cdd6; overflow-x:auto;}
+
+  /* 手机屏 */
+  .board{display:flex; flex-wrap:wrap; gap:28px; margin-top:10px;}
+  .shot{display:flex; gap:14px; align-items:flex-start;}
+  .frame{width:240px; height:320px; background:var(--bg); border:2px solid #000;
+         box-shadow:0 0 0 1px #3a3e46, 0 8px 24px rgba(0,0,0,.5); flex:none;
+         display:flex; flex-direction:column; position:relative; overflow:hidden;}
+  .frame .tbar{height:28px; background:var(--bar); color:#fff; font-size:13px; font-weight:bold;
+               display:flex; align-items:center; justify-content:center; flex:none; position:relative;}
+  .frame .tbar .back{position:absolute; left:8px; font-weight:normal;}
+  .frame .body{flex:1; overflow:hidden; position:relative; background:var(--bg);}
+  .softbar{height:28px; background:var(--bar); color:#fff; font-size:12px; display:flex;
+           align-items:center; flex:none; padding:0 8px;}
+  .softbar .l{flex:1; text-align:left;} .softbar .m{flex:1.4; text-align:center; font-weight:bold;} .softbar .r{flex:1; text-align:right;}
+
+  .row{height:30px; display:flex; align-items:center; gap:6px; padding:0 8px; border-bottom:1px solid var(--div); font-size:12px; color:var(--txt); position:relative;}
+  .row .ic{width:14px; text-align:center; color:var(--accent); flex:none;}
+  .row .lbl{flex:none; max-width:96px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .row .fill{flex:1;}
+  .row .val{color:var(--txt2); font-size:11px; max-width:104px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .row .arr{color:var(--txt2); flex:none;}
+  .row.focus{background:var(--accent); color:#fff;}
+  .row.focus .val,.row.focus .arr,.row.focus .ic{color:#fff;}
+  .row.dis{color:var(--dis);} .row.dis .val,.row.dis .arr{color:var(--dis);}
+  .row .sub{display:block; font-size:9.5px; color:var(--txt2);}
+  .row.focus .sub{color:#ffd0d9;}
+
+  .sw{width:26px; height:14px; border-radius:7px; background:#c7ccd2; position:relative; flex:none;}
+  .sw i{position:absolute; top:2px; width:10px; height:10px; border-radius:50%; background:#fff; right:2px;}
+  .sw.on{background:var(--accent);} .sw.on i{right:14px;}
+  .row.focus .sw{background:rgba(255,255,255,.45);} .row.focus .sw.on{background:#fff;} .row.focus .sw.on i{background:var(--accent);}
+  .row.focus .sw.off{background:rgba(0,0,0,.28);}
+
+  .slider{flex:1; height:6px; background:#d7dbe0; border-radius:3px; position:relative; max-width:84px;}
+  .slider i{position:absolute; left:0; top:0; bottom:0; background:var(--accent); border-radius:3px;}
+  .slider b{position:absolute; top:-3px; width:12px; height:12px; background:#fff; border:2px solid var(--accent); border-radius:50%;}
+  .row.focus .slider{background:rgba(255,255,255,.4);}
+  .vs{display:flex; align-items:center; gap:4px; flex:none;}
+  .vs .k{width:14px; height:14px; line-height:12px; text-align:center; border:1px solid #9aa3ad; border-radius:3px; font-size:10px; color:var(--txt2);}
+  .row.focus .vs .k{border-color:#fff; color:#fff;}
+
+  .swatch{width:16px; height:16px; border:1px solid #999; flex:none;}
+  .sec{font-size:10px; color:var(--txt2); padding:4px 8px 2px; background:#f0f2f4; border-bottom:1px solid var(--div); letter-spacing:1px;}
+  .scroll{position:absolute; right:1px; top:6px; width:3px; height:70px; background:#c7ccd2; border-radius:2px;}
+  .tag{position:absolute; right:0; top:0; background:#f7c948; color:#000; font-size:9px; padding:1px 5px; border-radius:0 0 0 4px; z-index:5;}
+
+  /* 弹窗 */
+  .dim{position:absolute; inset:0; background:rgba(0,0,0,.35);}
+  .sheet{position:absolute; left:0; right:0; bottom:0; background:#fff; display:flex; flex-direction:column;}
+  .sheet .st{height:24px; background:var(--bar); color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center;}
+  .sheet .ssoft{height:22px; background:var(--bar); color:#fff; font-size:11px; display:flex; padding:0 8px; align-items:center;}
+  .sheet .ssoft .l{flex:1; text-align:left;} .sheet .ssoft .r{flex:1; text-align:right;}
+  .opt{height:28px; display:flex; align-items:center; padding:0 10px; font-size:12px; color:var(--txt); border-bottom:1px solid var(--div); gap:6px;}
+  .opt .ck{margin-left:auto; color:var(--accent); font-weight:bold;}
+  .opt.focus{background:var(--accent); color:#fff;} .opt.focus .ck{color:#fff;}
+  .opt .d{font-size:10px; color:var(--txt2); margin-left:auto;} .opt.focus .d{color:#ffd0d9;}
+  .hint{font-size:10px; color:var(--txt2); padding:5px 10px; line-height:1.5; background:#f4f5f7;}
+  .cbx{width:12px; height:12px; border:1.5px solid #8a9099; flex:none; display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--accent);}
+  .cbx.on::after{content:"✓"; font-weight:bold;}
+  .sheet.center{left:26px; right:26px; bottom:auto; top:96px; border:1px solid #999; box-shadow:0 4px 14px rgba(0,0,0,.4);}
+  .sheet .btns{display:flex; gap:8px; padding:8px 10px;}
+  .sheet .btn{flex:1; height:26px; background:var(--bar); color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center;}
+  .sheet .btn.focus{background:var(--accent);}
+
+  .pal{display:grid; grid-template-columns:repeat(6,1fr); gap:6px; padding:10px;}
+  .pal .c{width:26px; height:26px; border:1px solid #00000022;}
+  .pal .c.cur{outline:2px solid var(--accent); outline-offset:1px;}
+
+  .toast{position:absolute; left:30px; right:30px; bottom:44px; background:rgba(33,33,33,.92); color:#fff;
+         font-size:11px; text-align:center; padding:8px 10px; border-radius:3px;}
+
+  /* 全屏编辑页 */
+  .editarea{flex:1; background:#fff; margin:8px; border:1px solid var(--div); padding:8px;
+            font-family:Consolas,monospace; font-size:13px; color:#000; line-height:1.6;}
+  .editarea .cur{background:var(--accent); color:#fff;}
+  .edithint{font-size:10px; color:var(--txt2); padding:0 10px 6px; line-height:1.5;}
+
+  figcaption{width:300px; font-size:12px; color:#c2c8d1; line-height:1.55;}
+  figcaption b{color:#fff; font-size:13px;}
+  figcaption table{border-collapse:collapse; margin-top:6px; font-size:11px;}
+  figcaption td{border:1px solid #31353c; padding:2px 8px;}
+  figcaption td:first-child{color:#8b93a0; white-space:nowrap;}
+  figcaption .note{margin-top:6px; color:#9aa3ad; font-size:11px;}
+  .num{display:inline-flex; width:18px; height:18px; background:var(--accent); color:#fff; border-radius:50%; align-items:center; justify-content:center; font-size:11px; margin-right:6px;}
+</style>
+</head>
+<body>
+
+<h1>JAR 全局设置 · 按键机化重设计 v2（全量）</h1>
+<div class="meta">
+基准 240×320 · accent #ff2e51 / 栏 #212121 · 复用：KeydroidxListPageFragment、KeydroidxOptionsDialog、KeydroidxConfirmDialog、KeydroidxTextInputFragment。<br>
+v2 变化：<b>原界面 49 个交互控件逐项对照（§A）</b>，所有选择列表取值全列（§B），屏幕补齐至 25 屏（§C），状态规范与待决策项（§D）。v1 移入 prototypes 备份。
+</div>
+
+<h2>§A 功能全覆盖对照表（原界面 → 新设计）</h2>
+
+<h3>A1 屏幕选项卡（23 项）</h3>
+<table class="map">
+<tr><th>#</th><th>原控件</th><th>含义 / 取值</th><th>新归属</th><th>按键交互</th><th>备注</th></tr>
+<tr><td class="id">1</td><td class="raw">screen_width</td><td>虚拟屏宽度，数字</td><td class="go">屏7 行「宽度」</td><td>LEFT/RIGHT ±10；CENTER 进屏9 数字编辑</td><td>范围 1–9999</td></tr>
+<tr><td class="id">2</td><td class="raw">screen_height</td><td>虚拟屏高度，数字</td><td class="go">屏7 行「高度」</td><td>同上</td><td>保持长宽比开时联动换算</td></tr>
+<tr><td class="id">3</td><td class="raw">swap_screen_sides</td><td>交换宽高按钮</td><td class="go">屏7 行「交换宽高」</td><td>CENTER 执行</td><td>动作行，无弹窗</td></tr>
+<tr><td class="id">4</td><td class="raw">show_screen_size_presets</td><td>尺寸预设弹出按钮</td><td class="go">屏7 行「分辨率预设 ›」</td><td>CENTER 弹出屏8 列表</td><td>见 §B 取值</td></tr>
+<tr><td class="id">5</td><td class="raw">add_screen_size_to_presets</td><td>把当前宽高存为预设</td><td class="go">屏7 行「存为预设」</td><td>CENTER 执行，Toast 反馈</td><td>非法值(<1)Toast 报错；重复 Toast「已存在」</td></tr>
+<tr><td class="id">6</td><td class="raw">keep_aspect_ratio_toggle</td><td>保持长宽比 开关</td><td class="go">屏7 行内开关</td><td>CENTER 切换</td><td>宽高为 0 时自动回弹为关</td></tr>
+<tr><td class="id">7</td><td class="raw">select_screen_background_color</td><td>背景颜色按钮</td><td class="go">屏2 行「背景颜色 ›」</td><td>CENTER 弹出屏6 色板</td><td></td></tr>
+<tr><td class="id">8</td><td class="raw">screen_background_hex_color</td><td>背景色 HEX 直输</td><td class="go">屏6「自定义（输入 HEX）」</td><td>进全屏编辑页（同屏18 形态）输 6 位 HEX</td><td>替换触屏取色器 AmbilWarna</td></tr>
+<tr><td class="id">9</td><td class="raw">scale_ratio</td><td>比例(%) 10–1000</td><td class="go">屏2 行「缩放比例 ›」</td><td>LEFT/RIGHT ±5；CENTER 进数字编辑</td><td>默认 100</td></tr>
+<tr><td class="id">10</td><td class="raw">screen_orientation_selector</td><td>屏幕方向：默认/自动/竖屏/横屏</td><td class="go">屏2 行「屏幕方向 ›」</td><td>弹单选列表（同屏5 模板）</td><td></td></tr>
+<tr><td class="id">11</td><td class="raw">screen_gravity_selector</td><td>屏幕对齐：左/顶部/居中/右/底部</td><td class="go">屏2 行「屏幕对齐 ›」</td><td>弹单选列表</td><td></td></tr>
+<tr><td class="id">12</td><td class="raw">scale_type_selector</td><td>缩放类型：不缩放/适应窗口/填充窗口</td><td class="go">屏2 行「缩放类型 ›」→ 屏4</td><td>弹单选列表 + 底部说明</td><td></td></tr>
+<tr><td class="id">13</td><td class="raw">scale_type_tips</td><td>缩放类型 ⓘ 说明</td><td class="go">屏4 底部提示</td><td>随弹窗直达；另入「选项→本项说明」</td><td>原悬浮按钮取消</td></tr>
+<tr><td class="id">14</td><td class="raw">filtering_toggle</td><td>图像虚化 开关</td><td class="go">屏2 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">15</td><td class="raw">immediate_processing_toggle</td><td>实时处理模式 开关</td><td class="go">屏2 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">16</td><td class="raw">graphical_mode_selector</td><td>图形模式：软件/GLES/窗口（6.0+ 另有"表面"）</td><td class="go">屏2 行「图形模式 ›」→ 屏5</td><td>弹单选列表</td><td><span class="flag">"表面"仅 API23+，列表运行时裁剪</span></td></tr>
+<tr><td class="id">17</td><td class="raw">shader_selector</td><td>着色器：快速(无过滤) + .ini 列表</td><td class="go">屏2 行「着色器 ›」（仅 GLES 态显示）</td><td>弹单选列表</td><td>联动：仅图形模式=GLES 显示本行</td></tr>
+<tr><td class="id">18</td><td class="raw">tune_selected_shader</td><td>着色器调节按钮</td><td class="go">屏15 调节弹窗</td><td>着色器行选中后，选项菜单出「着色器调节」；或着色器弹窗内定尾项</td><td>参数由 .ini 定义，≤4 项，有 min/max/step/def</td></tr>
+<tr><td class="id">19</td><td class="raw">parallel_screen_redrawing_toggle</td><td>同步画面绘制 开关</td><td class="go">屏3 行内开关（软件/表面态显示）</td><td>CENTER 切换</td><td>联动：图形模式=软件或"表面"时显示</td></tr>
+<tr><td class="id">20</td><td class="raw">force_fullscreen_toggle (+tips)</td><td>隐藏软键栏（强制全屏）开关</td><td class="go">屏2 行内开关</td><td>CENTER 切换；说明并入屏4 形态弹窗</td><td>ⓘ 文案较长 → 「选项→本项说明」全屏查看</td></tr>
+<tr><td class="id">21</td><td class="raw">force_stretch_fill_toggle (+tips)</td><td>强制铺满（240×320 拉伸）开关</td><td class="go">屏2 行内开关</td><td>CENTER 切换</td><td>开：宽=240 高=320 缩放=填充窗口；关：恢复物理屏/适应窗口</td></tr>
+<tr><td class="id">22</td><td class="raw">show_fps_toggle</td><td>显示 FPS 开关</td><td class="go">屏2 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">23</td><td class="raw">fps_limit</td><td>限制 FPS，空=无限制</td><td class="go">屏2 行「限制 FPS ›」</td><td>LEFT/RIGHT ±5；0 显示「无限制」</td><td>范围 0=无限 / 5–120</td></tr>
+</table>
+
+<h3>A2 字体选项卡（6 项）</h3>
+<table class="map">
+<tr><th>#</th><th>原控件</th><th>含义 / 取值</th><th>新归属</th><th>按键交互</th><th>备注</th></tr>
+<tr><td class="id">24</td><td class="raw">font_size_small</td><td>字号·小</td><td class="go">屏10 行「字号 小」</td><td>LEFT/RIGHT ±1；CENTER 进数字编辑</td><td>范围 6–72</td></tr>
+<tr><td class="id">25</td><td class="raw">font_size_medium</td><td>字号·中</td><td class="go">屏10 行「字号 中」</td><td>同上</td><td></td></tr>
+<tr><td class="id">26</td><td class="raw">font_size_large</td><td>字号·大</td><td class="go">屏10 行「字号 大」</td><td>同上</td><td></td></tr>
+<tr><td class="id">27</td><td class="raw">show_font_size_presets</td><td>字体预设按钮（5 档分辨率）</td><td class="go">屏10 行「字体预设 ›」→ 屏11</td><td>弹单选列表，选中一次填三值</td><td>见 §B</td></tr>
+<tr><td class="id">28</td><td class="raw">show_font_sizes_in_scaled_pixels_toggle</td><td>以屏幕分辨率为单位缩放 开关</td><td class="go">屏10 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">29</td><td class="raw">enable_anti_aliasing_toggle</td><td>抗锯齿 开关</td><td class="go">屏10 行内开关</td><td>CENTER 切换</td><td></td></tr>
+</table>
+
+<h3>A3 输入设备卡（15 项）</h3>
+<table class="map">
+<tr><th>#</th><th>原控件</th><th>含义 / 取值</th><th>新归属</th><th>按键交互</th><th>备注</th></tr>
+<tr><td class="id">30</td><td class="raw">enable_touch_input_toggle</td><td>屏幕触摸 开关</td><td class="go">屏12 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">31</td><td class="raw">buttons_layout_selector</td><td>布局：Nokia/SE、Siemens、Motorola、Custom</td><td class="go">屏12 行「按键布局 ›」</td><td>弹单选列表</td><td><span class="flag">Custom 含义=以 keylayout 文件为准，选项列表保留并附说明</span></td></tr>
+<tr><td class="id">32</td><td class="raw">show_key_mappings</td><td>按键映射（跳转）</td><td class="go">屏12 行「按键映射 ›」</td><td>CENTER 跳转 KeyMapperActivity</td><td><span class="flag">KeyMapperActivity 本身触屏化，需另案按键化（超出本页范围）</span></td></tr>
+<tr><td class="id">33</td><td class="raw">show_virtual_keyboard_toggle</td><td>虚拟键盘 开关（折叠其配置组）</td><td class="go">屏12 行内开关 → 屏13 子页</td><td>CENTER 切换；开=进子页行可见，关=子页各行折叠</td><td>触屏接管时置灰（屏25）</td></tr>
+<tr><td class="id">34</td><td class="raw">button_shape_selector</td><td>按钮形状：椭圆形/矩形/圆角矩形</td><td class="go">屏13 行「按钮形状 ›」</td><td>弹单选列表</td><td></td></tr>
+<tr><td class="id">35</td><td class="raw">enable_haptic_feedback_toggle</td><td>按键振动 开关</td><td class="go">屏13 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">36</td><td class="raw">change_opacity_seekbar</td><td>不透明度 0–255</td><td class="go">屏13 滑块行</td><td>焦点态 LEFT/RIGHT ±5，长按连发</td><td>右侧同步显示数值</td></tr>
+<tr><td class="id">37</td><td class="raw">force_opacity_for_offscreen_keys_toggle</td><td>屏幕外按键强制不透明 开关</td><td class="go">屏13 行内开关</td><td>CENTER 切换</td><td></td></tr>
+<tr><td class="id">38</td><td class="raw">virtual_keyboard_hide_delay</td><td>隐藏延迟(ms)，空=已禁用</td><td class="go">屏13 行「隐藏延迟 ›」</td><td>LEFT/RIGHT ±100；0 显示「已禁用」</td><td>范围 0=禁用 / 100–10000</td></tr>
+<tr><td class="id">39</td><td class="raw">update_keyboard_not_pressed_button_label_color + hex</td><td>标签色</td><td class="go">屏14 行「标签」</td><td>CENTER 弹色板（屏6 形态）</td><td>5 色独立成行，逐项可审</td></tr>
+<tr><td class="id">40</td><td class="raw">update_keyboard_not_pressed_button_background_color + hex</td><td>按键色</td><td class="go">屏14 行「按键」</td><td>同上</td><td></td></tr>
+<tr><td class="id">41</td><td class="raw">update_keyboard_pressed_button_label_color + hex</td><td>标签(P)色（按下态文字）</td><td class="go">屏14 行「标签 (P)」</td><td>同上</td><td></td></tr>
+<tr><td class="id">42</td><td class="raw">update_keyboard_pressed_button_background_color + hex</td><td>按键(P)色（按下态底色）</td><td class="go">屏14 行「按键 (P)」</td><td>同上</td><td></td></tr>
+<tr><td class="id">43</td><td class="raw">update_keyboard_outline_color + hex</td><td>边框色</td><td class="go">屏14 行「边框」</td><td>同上</td><td></td></tr>
+</table>
+
+<h3>A4 系统属性卡（2 项）</h3>
+<table class="map">
+<tr><th>#</th><th>原控件</th><th>含义 / 取值</th><th>新归属</th><th>按键交互</th><th>备注</th></tr>
+<tr><td class="id">44</td><td class="raw">update_encoding</td><td>编码按钮 → 字符集列表</td><td class="go">屏16 行「编码 ›」→ 屏17</td><td>弹列表：常用置顶 + 全部字符集</td><td>写回 microedition.encoding 行</td></tr>
+<tr><td class="id">45</td><td class="raw">system_properties</td><td>系统属性多行文本（microedition.*）</td><td class="go">屏16 只读预览 + 「编辑属性」→ 屏18</td><td>CENTER 进全屏编辑页；左软键确认（含校验）、右软键放弃</td><td>确认时后端去重/剔除非法编码行（沿用 getSystemProperties 逻辑）</td></tr>
+</table>
+
+<h3>A5 右上角菜单（4 项可见 + 2 项隐藏）</h3>
+<table class="map">
+<tr><th>#</th><th>原控件</th><th>含义</th><th>新归属</th><th>按键交互</th><th>备注</th></tr>
+<tr><td class="id">46</td><td class="raw">action_reset_settings</td><td>恢复默认设置</td><td class="go">屏19 选项菜单 → 屏20 确认</td><td>确认后重载默认参数</td><td>破坏性，默认焦点在「取消」</td></tr>
+<tr><td class="id">47</td><td class="raw">action_reset_layout</td><td>重置按键布局</td><td class="go">屏19 → 屏21 确认</td><td>确认后删 keylayout 并重载</td><td>破坏性</td></tr>
+<tr><td class="id">48</td><td class="raw">action_load_profile</td><td>加载配置文件</td><td class="go">屏19 → 屏22</td><td>单选列表 + 「配置/按键布局」两个复选行</td><td>空列表出空态文案；加载后整页刷新回第一项焦点</td></tr>
+<tr><td class="id">49</td><td class="raw">action_save_profile</td><td>保存配置文件</td><td class="go">屏19 → 屏23（名称+3 复选）→ 屏24 覆盖确认</td><td>名称行 CENTER 进全屏编辑；重名弹确认</td><td>空名 Toast 报错；成功 Toast「已保存 xxx」</td></tr>
+<tr><td class="id">50</td><td class="raw">action_start</td><td>启动（仅单应用配置页）</td><td class="go">—</td><td></td><td>全局设置页无对应 MIDlet，原逻辑本就隐藏；范围外</td></tr>
+<tr><td class="id">51</td><td class="raw">action_clear_data</td><td>清除数据（仅单应用配置页）</td><td class="go">—</td><td></td><td>同上</td></tr>
+</table>
+
+<h2>§B 所有选择列表取值总表</h2>
+<pre class="ia">单选弹窗（KeydroidxOptionsDialog，当前值 ✓，底部可带说明）
+├─ 屏幕方向   ：默认 / 自动 / 竖屏 / 横屏
+├─ 屏幕对齐   ：左 / 顶部 / 居中 / 右 / 底部
+├─ 缩放类型   ：不缩放（按设置尺寸，可能留空）/ 适应窗口（保持比例，可能留黑边）/ 填充窗口（拉伸铺满，可能变形）  ＋底部说明
+├─ 图形模式   ：软件 / 硬件加速(OpenGL ES) / 硬件加速(窗口) [/ 硬件加速(表面) ·仅API23+]
+├─ 着色器     ：快速(无过滤) / shaders 目录全部 .ini（按名称排序）  ＋尾项「调节参数…」（该着色器有参数时）
+├─ 按键布局   ：Nokia/SE / Siemens / Motorola / Custom（＝以 keylayout 文件为准）
+├─ 按钮形状   ：椭圆形 / 矩形 / 圆角矩形
+├─ 字体预设   ：128×128(9/13/15) / 128×160(13/15/20) / 176×220(15/18/22) / 240×320(18/22/26) / 360×640(22/26/30)
+├─ 分辨率预设 ：128×128 128×160 132×176 176×220 240×320 352×416 640×360 800×480 ＋ 按当前屏幕推算 2 档 ＋ 当前屏幕 ＋ 用户自存（去重、数值排序）
+└─ 编码       ：常用：ISO-8859-1 / UTF-8 / GBK 置顶，其后系统全部字符集
+
+数值行（ValueSelector：LEFT/RIGHT 步进，长按连发；CENTER 进数字全屏编辑）
+├─ 宽度/高度   ：1–9999，步进 10（数字编辑可输任意值）
+├─ 缩放比例   ：10–1000，步进 5，默认 100
+├─ 限制 FPS   ：0(显示"无限制")–120，步进 5
+├─ 字号 ×3    ：6–72，步进 1
+├─ 不透明度   ：0–255，步进 5（滑块行）
+└─ 隐藏延迟   ：0(显示"已禁用")–10000ms，步进 100
+
+颜色弹窗：16 预设色板（黑白灰×4/红橙黄绿蓝紫粉棕…）＋「自定义（输入 HEX）」→ 全屏编辑页，6 位十六进制</pre>
+
+<h2>§C 屏幕图（25 屏）</h2>
+
+<div class="board">
+
+<!-- 1 主列表 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div style="height:8px"></div>
+    <div class="row focus" style="height:44px"><span class="ic">▤</span><span><b style="font-size:13px">屏幕与显示</b><br><span class="sub">240×320 · 适应窗口 · GLES</span></span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="row" style="height:44px"><span class="ic">Aa</span><span><b style="font-size:13px">字体</b><br><span class="sub">18 / 22 / 26 · 抗锯齿 开</span></span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="row" style="height:44px"><span class="ic">⌨</span><span><b style="font-size:13px">按键与输入</b><br><span class="sub">Nokia/SE · 虚拟键盘 开</span></span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="row" style="height:44px"><span class="ic">⚙</span><span><b style="font-size:13px">系统属性</b><br><span class="sub">编码 ISO-8859-1</span></span><span class="fill"></span><span class="arr">›</span></div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">JAR 全局设置</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">1</span>主列表</b>
+<table><tr><td>CENTER</td><td>进入分组</td></tr><tr><td>软键</td><td>选项 / 页面标题 / 返回</td></tr></table>
+<p class="note">摘要副行显示每组关键值，不进子页即可核对（退出时 onPause 自动保存）。</p></figcaption>
+</figure>
+
+<!-- 2 屏幕与显示 GLES -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕与显示<span class="tag">GLES 态</span></div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕尺寸</span><span class="fill"></span><span class="val">240×320</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">缩放比例</span><span class="fill"></span><span class="val">100%</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">屏幕方向</span><span class="fill"></span><span class="val">默认</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">屏幕对齐</span><span class="fill"></span><span class="val">顶部</span><span class="arr">›</span></div>
+    <div class="row focus"><span class="lbl">缩放类型</span><span class="fill"></span><span class="val">适应窗口</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">背景颜色</span><span class="fill"></span><span class="swatch" style="background:#d0d0d0"></span><span class="val">D0D0D0</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">图形模式</span><span class="fill"></span><span class="val">硬件加速(GLES)</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">着色器</span><span class="fill"></span><span class="val">快速(无过滤)</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">图像虚化</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">实时处理模式</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">隐藏软键栏</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">强制铺满</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">显示 FPS</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">限制 FPS</span><span class="fill"></span><span class="val">无限制</span><span class="arr">›</span></div>
+    <div class="scroll"></div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">屏幕与显示</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">2</span>屏幕与显示（图形模式=GLES）</b>
+<table><tr><td>14 行</td><td>对应 §A #1–23 全部屏相关项</td></tr><tr><td>焦点行</td><td>缩放类型；UP/DOWN 逐行，滚动跟随</td></tr></table>
+<p class="note">「着色器」行仅 GLES 态出现；「同步画面绘制」仅软件/表面态出现（见屏3）。</p></figcaption>
+</figure>
+
+<!-- 3 屏幕与显示 软件态 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕与显示<span class="tag">软件态</span></div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕尺寸</span><span class="fill"></span><span class="val">240×320</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">缩放比例</span><span class="fill"></span><span class="val">100%</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">屏幕方向</span><span class="fill"></span><span class="val">默认</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">屏幕对齐</span><span class="fill"></span><span class="val">顶部</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">缩放类型</span><span class="fill"></span><span class="val">适应窗口</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">背景颜色</span><span class="fill"></span><span class="swatch" style="background:#d0d0d0"></span><span class="val">D0D0D0</span><span class="arr">›</span></div>
+    <div class="row focus"><span class="lbl">图形模式</span><span class="fill"></span><span class="val">软件</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">同步画面绘制</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="row"><span class="lbl">图像虚化</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">实时处理模式</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">隐藏软键栏</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">强制铺满</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">显示 FPS</span><span class="fill"></span><span class="sw"><i></i></span></div>
+    <div class="row"><span class="lbl">限制 FPS</span><span class="fill"></span><span class="val">无限制</span><span class="arr">›</span></div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">屏幕与显示</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">3</span>屏幕与显示（图形模式=软件）</b>
+<table><tr><td>联动</td><td>「着色器」隐藏，「同步画面绘制」出现（位置固定在图形模式下一行，焦点不跳变）</td></tr></table>
+<p class="note">与现有 graphicalModeSelector 联动逻辑一一对应。</p></figcaption>
+</figure>
+
+<!-- 4 缩放类型弹窗 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕与显示</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕尺寸</span><span class="fill"></span><span class="val">240×320</span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">缩放类型</div>
+      <div class="opt"><span>不缩放</span><span class="d">1:1 显示，多余留空</span></div>
+      <div class="opt focus"><span>适应窗口</span><span class="d">保持比例，留黑边</span><span class="ck">✓</span></div>
+      <div class="opt"><span>填充窗口</span><span class="d">拉伸铺满，可能变形</span></div>
+      <div class="hint">老 S40 游戏只画左上角：先在「分辨率预设」选 240×320，再选「填充窗口」即可铺满。</div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">4</span>缩放类型弹窗（ⓘ 说明的承载方式）</b>
+<table><tr><td>选项</td><td>右侧短说明；ⓘ 长文案并入弹窗底部 hint</td></tr><tr><td>更长的说明</td><td>「选项→本项说明」全屏查看（隐藏软键栏/强制铺满用）</td></tr></table></figcaption>
+</figure>
+
+<!-- 5 图形模式弹窗 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕与显示</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕尺寸</span><span class="fill"></span><span class="val">240×320</span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">图形模式</div>
+      <div class="opt"><span>软件</span><span class="d">兼容性最好</span></div>
+      <div class="opt focus"><span>硬件加速 (OpenGL ES)</span><span class="ck">✓</span></div>
+      <div class="opt"><span>硬件加速 (窗口)</span></div>
+      <div class="opt"><span>硬件加速 (表面)</span><span class="d">Android 6.0+</span></div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">5</span>图形模式弹窗（单选弹窗模板代表）</b>
+<table><tr><td>同构弹窗</td><td>屏幕方向 / 屏幕对齐 / 按键布局 / 按钮形状 / 字体预设，均为本形态，取值见 §B</td></tr></table>
+<p class="note">API23+ 才列「表面」项（values-v23 数组），低版本自动不出现。</p></figcaption>
+</figure>
+
+<!-- 6 颜色弹窗 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕与显示</div>
+  <div class="body">
+    <div class="row"><span class="lbl">缩放类型</span><span class="fill"></span><span class="val">适应窗口</span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">背景颜色</div>
+      <div class="pal">
+        <div class="c" style="background:#000"></div><div class="c" style="background:#fff"></div>
+        <div class="c cur" style="background:#d0d0d0"></div><div class="c" style="background:#808080"></div>
+        <div class="c" style="background:#c0c0c0"></div><div class="c" style="background:#404040"></div>
+        <div class="c" style="background:#b3261e"></div><div class="c" style="background:#ff2e51"></div>
+        <div class="c" style="background:#a15c00"></div><div class="c" style="background:#f7c948"></div>
+        <div class="c" style="background:#2e7d32"></div><div class="c" style="background:#1e5aa8"></div>
+        <div class="c" style="background:#0e7490"></div><div class="c" style="background:#6d28d9"></div>
+        <div class="c" style="background:#8b5e3c"></div><div class="c" style="background:#f5f7f9"></div>
+      </div>
+      <div class="opt focus"><span>自定义（输入 HEX）</span><span class="arr" style="margin-left:auto">›</span></div>
+      <div class="hint">当前：D0D0D0。自定义输入 6 位十六进制（0-9 / A-F）。</div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">6</span>颜色弹窗（背景色 + 键盘 5 色共用）</b>
+<table><tr><td>色板</td><td>LEFT/RIGHT/UP/DOWN 网格移动</td></tr><tr><td>自定义</td><td>全屏编辑页输 HEX，非法字符自动过滤（沿用 ColorTextWatcher 规则）</td></tr></table></figcaption>
+</figure>
+
+<!-- 7 屏幕尺寸子页 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕尺寸</div>
+  <div class="body">
+    <div class="row focus"><span class="lbl">宽度</span><span class="fill"></span><span class="vs"><span class="k">‹</span><b>240</b><span class="k">›</span></span></div>
+    <div class="row"><span class="lbl">高度</span><span class="fill"></span><span class="vs"><span class="k">‹</span><b>320</b><span class="k">›</span></span></div>
+    <div class="row"><span class="lbl">保持长宽比</span><span class="fill"></span><span class="sw off"><i></i></span></div>
+    <div class="row"><span class="lbl">交换宽高</span><span class="fill"></span><span class="arr">↔</span></div>
+    <div class="row"><span class="lbl">分辨率预设</span><span class="fill"></span><span class="val">240×320</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">存为预设</span><span class="fill"></span><span class="arr">＋</span></div>
+    <div style="margin:8px 8px; border:1px solid var(--div); background:#fff; padding:6px; text-align:center">
+      <div style="width:60px; height:80px; background:#1e5aa8; margin:0 auto; border:1px solid #0d3c78"></div>
+      <div style="font-size:10px; color:var(--txt2); margin-top:4px">比例预览 3:4</div>
+    </div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">屏幕尺寸</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">7</span>屏幕尺寸子页</b>
+<table><tr><td>数值行</td><td>LEFT/RIGHT ±10；CENTER 进屏9</td></tr><tr><td>存为预设</td><td>非法值/重复值 Toast 反馈</td></tr></table>
+<p class="note">底部比例预览随宽高实时变化。</p></figcaption>
+</figure>
+
+<!-- 8 分辨率预设弹窗 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕尺寸</div>
+  <div class="body">
+    <div class="row"><span class="lbl">宽度</span><span class="fill"></span><span class="val">240</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">分辨率预设</div>
+      <div class="opt"><span>176 × 220</span></div>
+      <div class="opt focus"><span>240 × 320</span><span class="d">当前屏幕</span><span class="ck">✓</span></div>
+      <div class="opt"><span>352 × 416</span></div>
+      <div class="opt"><span>640 × 360</span></div>
+      <div class="opt"><span>800 × 480</span></div>
+      <div class="hint">另含：128×128…固定 8 档、按当前屏幕推算 2 档、已存自定义档；数值升序去重。</div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">8</span>分辨率预设弹窗</b>
+<table><tr><td>数据</td><td>与现有 fillScreenSizePresets 完全一致，仅展示形式列表化</td></tr></table></figcaption>
+</figure>
+
+<!-- 9 数字全屏编辑页 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">宽度</div>
+  <div class="body" style="display:flex; flex-direction:column">
+    <div class="editarea" style="font-size:26px; text-align:center; padding:24px 8px">24<span class="cur">0</span></div>
+    <div class="edithint">0–9 输入 · 左右软键外：LEFT/RIGHT 移动光标 · 范围 1–9999<br>当前将设为：240</div>
+  </div>
+  <div class="softbar"><span class="l">确定</span><span class="m">宽度</span><span class="r">取消</span></div>
+</div>
+<figcaption><b><span class="num">9</span>数字全屏编辑页（ValueSelector 的 CENTER 态）</b>
+<table><tr><td>入口</td><td>任意数值行按 CENTER</td></tr><tr><td>确认/取消</td><td>左软键确认（越界自动夹取并提示），右软键放弃</td></tr></table>
+<p class="note">复用 KeydroidxTextInputFragment（单行数字模式）。</p></figcaption>
+</figure>
+
+<!-- 10 字体页 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">字体</div>
+  <div class="body">
+    <div class="row focus"><span class="lbl">字号 小</span><span class="fill"></span><span class="vs"><span class="k">‹</span><b>18</b><span class="k">›</span></span></div>
+    <div class="row"><span class="lbl">字号 中</span><span class="fill"></span><span class="vs"><span class="k">‹</span><b>22</b><span class="k">›</span></span></div>
+    <div class="row"><span class="lbl">字号 大</span><span class="fill"></span><span class="vs"><span class="k">‹</span><b>26</b><span class="k">›</span></span></div>
+    <div class="row"><span class="lbl">字体预设</span><span class="fill"></span><span class="val">240×320</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按分辨率缩放</span><span class="fill"></span><span class="sw off"><i></i></span></div>
+    <div class="row"><span class="lbl">抗锯齿</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="sec">实时预览</div>
+    <div style="background:#fff; padding:5px 10px; font-size:9px; color:#000">小：得分 9,999,999</div>
+    <div style="background:#fff; padding:5px 10px; font-size:12px; color:#000; border-top:1px solid var(--div)">中：菜单 / 选项</div>
+    <div style="background:#fff; padding:5px 10px; font-size:15px; color:#000; border-top:1px solid var(--div)">大：游戏标题 ABC</div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">字体</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">10</span>字体页（6 项全覆盖）</b>
+<table><tr><td>字号</td><td>±1（6–72），三行平铺</td></tr><tr><td>预览</td><td>用当前三档真实字号渲染</td></tr></table></figcaption>
+</figure>
+
+<!-- 11 字体预设弹窗 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">字体</div>
+  <div class="body">
+    <div class="row"><span class="lbl">字号 小</span><span class="fill"></span><span class="val">18</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">字体预设</div>
+      <div class="opt"><span>128 × 128</span><span class="d">9 / 13 / 15</span></div>
+      <div class="opt"><span>128 × 160</span><span class="d">13 / 15 / 20</span></div>
+      <div class="opt"><span>176 × 220</span><span class="d">15 / 18 / 22</span></div>
+      <div class="opt focus"><span>240 × 320</span><span class="d">18 / 22 / 26</span><span class="ck">✓</span></div>
+      <div class="opt"><span>360 × 640</span><span class="d">22 / 26 / 30</span></div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">11</span>字体预设弹窗</b>
+<table><tr><td>选择</td><td>一次填入小/中/大三值（与现有 addFontSizePreset 数据一致）</td></tr></table></figcaption>
+</figure>
+
+<!-- 12 按键与输入 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">按键与输入</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕触摸</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="row"><span class="lbl">按键布局</span><span class="fill"></span><span class="val">Nokia/SE</span><span class="arr">›</span></div>
+    <div class="row focus"><span class="lbl">按键映射</span><span class="fill"></span><span class="val">自定义键位</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">虚拟键盘</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="sec">虚拟键盘（开时展开 ↓）</div>
+    <div class="row"><span class="lbl">按钮形状</span><span class="fill"></span><span class="val">圆角矩形</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按键振动</span><span class="fill"></span><span class="sw off"><i></i></span></div>
+    <div class="row"><span class="lbl">不透明度</span><span class="slider"><i style="width:78%"></i><b style="left:73%"></b></span><span class="val">200</span></div>
+    <div class="row"><span class="lbl">屏外键不透明</span><span class="fill"></span><span class="sw off"><i></i></span></div>
+    <div class="row"><span class="lbl">隐藏延迟</span><span class="fill"></span><span class="val">已禁用</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">键盘配色</span><span class="fill"></span><span class="val">5 项</span><span class="arr">›</span></div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">按键与输入</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">12</span>按键与输入页</b>
+<table><tr><td>结构</td><td>虚拟键盘组并入本页（sec 分隔），关=组折叠，不再单独设子页入口</td></tr><tr><td>按键映射</td><td>跳转 KeyMapperActivity（该页触屏化，另案处理）</td></tr></table></figcaption>
+</figure>
+
+<!-- 13 虚拟键盘展开 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">按键与输入</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕触摸</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="row"><span class="lbl">按键布局</span><span class="fill"></span><span class="val">Nokia/SE</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按键映射</span><span class="fill"></span><span class="val">自定义键位</span><span class="arr">›</span></div>
+    <div class="row focus"><span class="lbl">虚拟键盘</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="sec">虚拟键盘（开时展开 ↓）</div>
+    <div class="row"><span class="lbl">按钮形状</span><span class="fill"></span><span class="val">圆角矩形</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按键振动</span><span class="fill"></span><span class="sw off"><i></i></span></div>
+    <div class="row"><span class="lbl">不透明度</span><span class="slider"><i style="width:78%"></i><b style="left:73%"></b></span><span class="val">200</span></div>
+    <div class="row"><span class="lbl">屏外键不透明</span><span class="fill"></span><span class="sw off"><i></i></span></div>
+    <div class="row"><span class="lbl">隐藏延迟</span><span class="fill"></span><span class="val">已禁用</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">键盘配色</span><span class="fill"></span><span class="val">5 项</span><span class="arr">›</span></div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">按键与输入</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">13</span>虚拟键盘组（开关切换的折叠态）</b>
+<table><tr><td>CENTER</td><td>开关行直接切换；关→组 7 行收起，焦点落回开关行</td></tr><tr><td>不透明度</td><td>焦点态 LEFT/RIGHT ±5，长按连发</td></tr><tr><td>隐藏延迟</td><td>±100；0 显示「已禁用」</td></tr></table></figcaption>
+</figure>
+
+<!-- 14 键盘配色子页 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">键盘配色</div>
+  <div class="body">
+    <div style="margin:8px; background:#000080; border:2px solid #fff; border-radius:6px; padding:10px; text-align:center">
+      <div style="color:#d0d0d0; font-size:12px; border:1px solid #fff; border-radius:4px; padding:4px; margin:3px">5</div>
+      <div style="display:flex; gap:4px; justify-content:center">
+        <div style="color:#d0d0d0; font-size:10px; border:1px solid #fff; border-radius:4px; padding:2px 6px">4</div>
+        <div style="color:#d0d0d0; font-size:10px; border:1px solid #fff; border-radius:4px; padding:2px 6px">6</div>
+      </div>
+    </div>
+    <div style="font-size:10px; color:var(--txt2); text-align:center; margin:-2px 0 4px">预览：标签色 / 按键色 / 边框</div>
+    <div class="row focus"><span class="lbl">标签</span><span class="fill"></span><span class="swatch" style="background:#000080"></span><span class="val">000080</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按键</span><span class="fill"></span><span class="swatch" style="background:#d0d0d0"></span><span class="val">D0D0D0</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">标签 (P)</span><span class="fill"></span><span class="swatch" style="background:#fff"></span><span class="val">FFFFFF</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按键 (P)</span><span class="fill"></span><span class="swatch" style="background:#000080"></span><span class="val">000080</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">边框</span><span class="fill"></span><span class="swatch" style="background:#fff"></span><span class="val">FFFFFF</span><span class="arr">›</span></div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">键盘配色</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">14</span>键盘配色子页（5 色逐行）</b>
+<table><tr><td>每行</td><td>CENTER 弹屏6 色板（含自定义 HEX）</td></tr><tr><td>预览</td><td>顶部按键小样随 5 色实时刷新</td></tr></table>
+<p class="note">替代原 5 组「按钮+HEX 输入框」，(P) 行名保留原命名含义=按下态。</p></figcaption>
+</figure>
+
+<!-- 15 着色器调节 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">屏幕与显示</div>
+  <div class="body">
+    <div class="row"><span class="lbl">缩放类型</span><span class="fill"></span><span class="val">适应窗口</span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">着色器调节 · CRT-glow</div>
+      <div class="opt focus"><span>亮度</span><span class="vs" style="margin-left:auto"><span class="k">‹</span><b>1.20</b><span class="k">›</span></span></div>
+      <div class="opt"><span>饱和度</span><span class="vs" style="margin-left:auto"><span class="k">‹</span><b>0.90</b><span class="k">›</span></span></div>
+      <div class="opt"><span>扫描线强度</span><span class="vs" style="margin-left:auto"><span class="k">‹</span><b>0.35</b><span class="k">›</span></span></div>
+      <div class="opt"><span>辉光半径</span><span class="vs" style="margin-left:auto"><span class="k">‹</span><b>2.00</b><span class="k">›</span></span></div>
+      <div class="btns"><div class="btn">重置</div><div class="btn focus">确定</div></div>
+      <div class="ssoft"><span class="l">确定</span><span class="r">返回(取消)</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">15</span>着色器调节弹窗（原 tune_selected_shader）</b>
+<table><tr><td>参数</td><td>由 .ini 的 Setting 定义（名称/min/max/step/def，≤4 项），缺参数的着色器不出本入口</td></tr><tr><td>行内</td><td>LEFT/RIGHT ±step；「重置」恢复默认值</td></tr><tr><td>入口</td><td>着色器行 CENTER 弹出的列表尾部「调节参数…」</td></tr></table></figcaption>
+</figure>
+
+<!-- 16 系统属性页 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">系统属性</div>
+  <div class="body">
+    <div class="row focus"><span class="lbl">编码</span><span class="fill"></span><span class="val">ISO-8859-1</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">编辑属性</span><span class="fill"></span><span class="val">6 行</span><span class="arr">✎</span></div>
+    <div class="sec">当前属性（只读预览）</div>
+    <div style="background:#fff; padding:6px 8px; font-size:9.5px; line-height:1.7; color:#333; font-family:Consolas,monospace">
+      microedition.configuration: CLDC-1.1<br>
+      microedition.profiles: MIDP-2.0<br>
+      microedition.encoding: ISO-8859-1<br>
+      microedition.platform: Nokia6233/05.10<br>
+      microedition.io.file.FileConnection.version: 1.0<br>
+      microedition.sensor.version: 1
+    </div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">系统属性</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">16</span>系统属性页</b>
+<table><tr><td>编码</td><td>→ 屏17</td></tr><tr><td>编辑属性</td><td>→ 屏18 全屏编辑</td></tr></table>
+<p class="note">预览区免进编辑即可核对全部属性。</p></figcaption>
+</figure>
+
+<!-- 17 编码弹窗 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">系统属性</div>
+  <div class="body">
+    <div class="row"><span class="lbl">编辑属性</span><span class="fill"></span><span class="val">6 行</span><span class="arr">✎</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">编码</div>
+      <div class="opt focus"><span>ISO-8859-1</span><span class="d">常用</span><span class="ck">✓</span></div>
+      <div class="opt"><span>UTF-8</span><span class="d">常用</span></div>
+      <div class="opt"><span>GBK</span><span class="d">常用</span></div>
+      <div class="opt"><span>US-ASCII</span></div>
+      <div class="opt"><span>Shift_JIS</span></div>
+      <div class="hint">下方续列系统全部字符集（Charset.availableCharsets，按名称排序）。</div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">17</span>编码弹窗</b>
+<table><tr><td>选择</td><td>更新属性文本中的 microedition.encoding 行（沿用 showCharsetPicker 逻辑）</td></tr></table></figcaption>
+</figure>
+
+<!-- 18 属性全屏编辑 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">编辑属性</div>
+  <div class="body" style="display:flex; flex-direction:column">
+    <div class="editarea" style="font-size:10px">microedition.configuration: CLDC-1.1<br>microedition.profiles: MIDP-2.0<br>microedition.encoding: ISO-8859-1<br>microedition.platform: Nokia6233/05.10<span class="cur">▌</span></div>
+    <div class="edithint">每行一条 key: value；确认时自动剔除空行与非法编码行，重复 encoding 取最后一条。</div>
+  </div>
+  <div class="softbar"><span class="l">确定</span><span class="m">编辑属性</span><span class="r">取消</span></div>
+</div>
+<figcaption><b><span class="num">18</span>属性全屏编辑页</b>
+<table><tr><td>载体</td><td>KeydroidxTextInputFragment（多行）</td></tr><tr><td>确认</td><td>左软键；校验逻辑沿用 getSystemProperties()</td></tr></table></figcaption>
+</figure>
+
+<!-- 19 选项菜单 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕与显示</span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">选项</div>
+      <div class="opt"><span>本项说明</span><span class="d">当前行有 ⓘ 时</span></div>
+      <div class="opt focus"><span>恢复默认设置</span></div>
+      <div class="opt"><span>重置按键布局</span></div>
+      <div class="opt"><span>加载配置文件</span></div>
+      <div class="opt"><span>保存配置文件</span></div>
+      <div class="ssoft"><span class="l">选择</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">19</span>左软键「选项」菜单（原右上 ⋮）</b>
+<table><tr><td>任意层级</td><td>均可用；焦点行有说明时首项出「本项说明」</td></tr><tr><td>初始焦点</td><td>首个非破坏性动作</td></tr></table>
+<p class="note">说明：本项说明/恢复默认/重置布局/加载/保存——5 项固定。</p></figcaption>
+</figure>
+
+<!-- 20 恢复默认确认 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕与显示</span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet center">
+      <div class="st">恢复默认设置</div>
+      <div style="font-size:12px; color:#000; padding:10px 12px; line-height:1.6">将丢失全部自定义配置（屏幕、字体、按键、颜色），且无法撤销。</div>
+      <div class="btns"><div class="btn focus">取消</div><div class="btn">恢复</div></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">20</span>恢复默认设置 · 确认</b>
+<table><tr><td>默认焦点</td><td>「取消」（安全项，规范 §16）</td></tr></table>
+<p class="note">确认后 params 重置并整页刷新，焦点回第一项。</p></figcaption>
+</figure>
+
+<!-- 21 重置布局确认 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕与显示</span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet center">
+      <div class="st">重置按键布局</div>
+      <div style="font-size:12px; color:#000; padding:10px 12px; line-height:1.6">删除当前自定义按键布局文件，恢复为默认布局。继续吗？</div>
+      <div class="btns"><div class="btn focus">取消</div><div class="btn">重置</div></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">21</span>重置按键布局 · 确认</b>
+<table><tr><td>动作</td><td>keylayoutFile.delete() + loadKeyLayout()（沿用现有逻辑）</td></tr></table></figcaption>
+</figure>
+
+<!-- 22 加载配置 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕与显示</span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">加载配置文件</div>
+      <div class="opt focus"><span>我的诺基亚</span><span class="d">默认</span></div>
+      <div class="opt"><span>S40 经典</span></div>
+      <div class="opt"><span>横屏游戏</span></div>
+      <div class="opt"><span><span class="cbx on" style="margin-right:4px"></span>加载屏幕配置</span></div>
+      <div class="opt"><span><span class="cbx on" style="margin-right:4px"></span>加载按键布局</span></div>
+      <div class="ssoft"><span class="l">加载</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">22</span>加载配置文件（单选 + 2 复选）</b>
+<table><tr><td>列表</td><td>已存配置，默认配置标「默认」；UP/DOWN 跨列表与复选行</td></tr><tr><td>空态</td><td>「暂无已保存配置，请先在『保存配置文件』中创建」</td></tr><tr><td>加载后</td><td>整页刷新，焦点回第一项</td></tr></table></figcaption>
+</figure>
+
+<!-- 23 保存配置 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕与显示</span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="st">保存配置文件</div>
+      <div class="opt focus"><span>名称：我的诺基亚</span><span class="arr" style="margin-left:auto">✎</span></div>
+      <div class="opt"><span><span class="cbx on" style="margin-right:4px"></span>包含屏幕配置</span></div>
+      <div class="opt"><span><span class="cbx on" style="margin-right:4px"></span>包含按键布局</span></div>
+      <div class="opt"><span><span class="cbx" style="margin-right:4px"></span>设为默认配置</span></div>
+      <div class="ssoft"><span class="l">保存</span><span class="r">返回</span></div>
+    </div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">23</span>保存配置文件（名称 + 3 复选）</b>
+<table><tr><td>名称行</td><td>CENTER 进全屏编辑；非法字符自动剔除（/ \ : * ? " &lt; &gt; |）</td></tr><tr><td>空名</td><td>Toast「请输入名称」</td></tr></table></figcaption>
+</figure>
+
+<!-- 24 覆盖确认 + Toast -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">JAR 全局设置</div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕与显示</span><span class="fill"></span><span class="arr">›</span></div>
+    <div class="dim"></div>
+    <div class="sheet center">
+      <div class="st">保存配置文件</div>
+      <div style="font-size:12px; color:#000; padding:10px 12px; line-height:1.6">配置「我的诺基亚」已存在，覆盖它吗？</div>
+      <div class="btns"><div class="btn">取消</div><div class="btn focus">覆盖</div></div>
+    </div>
+    <div class="toast">已保存「我的诺基亚」</div>
+  </div>
+  <div class="softbar" style="visibility:hidden"><span class="l"></span><span class="m"></span><span class="r"></span></div>
+</div>
+<figcaption><b><span class="num">24</span>重名覆盖确认 + 成功 Toast</b>
+<table><tr><td>覆盖</td><td>确认后保存；取消→回屏23 并全选名称便于改名</td></tr><tr><td>Toast</td><td>1.5–3s，不打断焦点（规范 §17）</td></tr></table>
+<p class="note">同一 Toast 组件用于：已保存预设 / 已存在 / 请输入名称 / 加载成功。</p></figcaption>
+</figure>
+
+<!-- 25 触屏接管置灰 -->
+<figure class="shot">
+<div class="frame">
+  <div class="tbar">按键与输入<span class="tag">触屏接管</span></div>
+  <div class="body">
+    <div class="row"><span class="lbl">屏幕触摸</span><span class="fill"></span><span class="sw on"><i></i></span></div>
+    <div class="row"><span class="lbl">按键布局</span><span class="fill"></span><span class="val">Nokia/SE</span><span class="arr">›</span></div>
+    <div class="row"><span class="lbl">按键映射</span><span class="fill"></span><span class="val">自定义键位</span><span class="arr">›</span></div>
+    <div class="row dis focus"><span class="lbl">虚拟键盘</span><span class="fill"></span><span class="sub">已由触屏按键接管</span><span class="sw on"><i></i></span></div>
+    <div class="row dis"><span class="lbl">按钮形状</span><span class="fill"></span><span class="val">圆角矩形</span></div>
+    <div class="row dis"><span class="lbl">键盘配色</span><span class="fill"></span><span class="val">5 项</span></div>
+    <div class="hint" style="position:absolute; bottom:6px; left:6px; right:6px">触屏模式下虚拟键盘由全局触屏按键接管，本组设置暂不可改。</div>
+  </div>
+  <div class="softbar"><span class="l">选项</span><span class="m">按键与输入</span><span class="r">返回</span></div>
+</div>
+<figcaption><b><span class="num">25</span>置灰态（isTouchMode = true）</b>
+<table><tr><td>禁用组</td><td>虚拟键盘整组置灰、不可聚焦，焦点自动跳过</td></tr><tr><td>提示</td><td>底部一行说明替代原"(已由触屏按键接管)"拼接文案</td></tr></table></figcaption>
+</figure>
+
+</div>
+
+<h2>§D 状态规范与待决策项</h2>
+<pre class="ia">状态规范
+· 焦点   ：实底 accent 高亮 + 白字（不靠小色差）；每屏恒有且仅一个焦点
+· 禁用   ：灰字 + 焦点自动跳过；置灰原因用一行 hint 说明
+· Toast  ：底部黑底圆角，不打断焦点；用于 存为预设/已存在/空名/保存成功/加载失败
+· 空态   ：加载配置列表为空 → 说明文案（无操作可做时仅此一行）
+· 错误   ：数字编辑越界 → 夹取到边界 + Toast；保存 IO 失败 → Toast「错误」
+· 滚动   ：焦点先行、视口跟随；长列表长按 UP/DOWN 加速
+· 保存   ：沿 onPause 自动保存；所有"确定/选择"即时生效，无独立"应用"步骤
+
+待你决策（Q1–Q6）
+Q1 数值步进：宽度/高度 ±10、比例 ±5、FPS ±5、延迟 ±100 —— 是否要可调或改其他步进？
+Q2 「Custom」按键布局：保留（含义=keylayout 文件）还是隐藏？
+Q3 系统属性自由编辑：保留全屏编辑（本方案），还是只留「编码」一个安全入口？
+Q4 着色器调节：做进弹窗（本方案），还是二级子页（参数多时更从容）？
+Q5 图形模式「硬件加速(表面)」仅 API23+ 显示 —— 若你希望完全一致，可四项常显并在低版本选它时 Toast 提示。
+Q6 焦点记忆：返回二级页时恢复上次焦点行（本方案默认做），还是每次都回首行？</pre>
+
+</body>
+</html>

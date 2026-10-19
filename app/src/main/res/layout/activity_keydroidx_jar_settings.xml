@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JAR 全局设置（按键机版）主列表页：壁纸层 + 顶栏 + 分组列表 + 底部软键栏。
+     结构与 activity_keydroidx.xml 完全一致（KeydroidxBaseActivity 依赖
+     topPanel / tvTime / bottomPanel / debugWatermark 等 id；壁纸层 id=wallpaper
+     由 Activity 用 KeydroidxTheme.createBackgroundDrawable / KeydroidxWallpaper 铺
+     主题渐变与自定义壁纸，禁止透出主题默认白底）。中间面板直接放列表
+     （行由代码构建，见 KeydroidxJarGlobalSettingsActivity#buildList）。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 全屏壁纸层（位于底层，覆盖整个物理屏幕；与桌面同一套主题/壁纸来源） -->
+    <ImageView
+        android:id="@+id/wallpaper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <include layout="@layout/keydroidx_top_bar" />
+
+        <ScrollView
+            android:id="@+id/jarSettingsScroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/jarSettingsList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="4dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="4dp" />
+        </ScrollView>
+
+        <include layout="@layout/keydroidx_bottom_bar" />
+    </LinearLayout>
+</FrameLayout>
