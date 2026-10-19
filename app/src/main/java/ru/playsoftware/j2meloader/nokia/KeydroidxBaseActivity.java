@@ -198,6 +198,45 @@ public abstract class KeydroidxBaseActivity extends AppCompatActivity {
 	protected void onResume() {
 		super.onResume();
 		clockHandler.post(clockTick);
+		ensureActiveFocus();
+	}
+
+	@Override
+	public void onWindowFocusChanged(boolean hasFocus) {
+		super.onWindowFocusChanged(hasFocus);
+		if (hasFocus) {
+			// 窗口焦点就绪时精准激活焦点，杜绝系统在 Touch Mode 下吞噬首个物理按键
+			ensureActiveFocus();
+		}
+	}
+
+	/**
+	 * 保证窗口内永远有 View 持有焦点，杜绝 Android 在 Touch Mode 下把首个方向键/确认键
+	 * 用于「退出触摸模式 + 寻焦」而直接吞掉（表现为第一次按键无效、第二次才生效）。
+	 * 规范见 keydroidx-core/docs/NOKIA_DEVELOPMENT_RULES「进入界面后首个方向键被吞规范」。
+	 */
+	protected void ensureActiveFocus() {
+		View target = getCurrentFocus();
+		if (target == null) {
+			target = findViewById(R.id.midPanel);
+		}
+		if (target == null && getWindow() != null) {
+			target = getWindow().getDecorView();
+		}
+		if (target == null) {
+			return;
+		}
+		target.setFocusable(true);
+		target.setFocusableInTouchMode(true);
+		target.requestFocus();
+		final View focusTarget = target;
+		target.post(() -> {
+			if (getCurrentFocus() == null) {
+				focusTarget.setFocusable(true);
+				focusTarget.setFocusableInTouchMode(true);
+				focusTarget.requestFocus();
+			}
+		});
 	}
 
 	@Override

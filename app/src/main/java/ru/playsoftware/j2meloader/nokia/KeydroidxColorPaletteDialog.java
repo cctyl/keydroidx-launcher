@@ -145,34 +145,12 @@ public class KeydroidxColorPaletteDialog {
         paintCells(context, cells, currentColor & 0xFFFFFF, focus[0], true);
 
         KeydroidxKeyBinding binding = new KeydroidxKeyBinding(context);
-        int[] lastHandledKey = {KeyEvent.KEYCODE_UNKNOWN};
-        int[] lastSeenDownKey = {KeyEvent.KEYCODE_UNKNOWN};
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) {
-                // 配对 UP：吞掉
-                if (keyCode == lastHandledKey[0]) {
-                    lastHandledKey[0] = KeyEvent.KEYCODE_UNKNOWN;
-                    lastSeenDownKey[0] = KeyEvent.KEYCODE_UNKNOWN;
-                    return true;
-                }
-                boolean orphan = event.getRepeatCount() == 0 && keyCode != lastSeenDownKey[0];
-                lastSeenDownKey[0] = KeyEvent.KEYCODE_UNKNOWN;
-                if (!orphan) {
-                    return true;
-                }
-                // 孤立 UP：窗口首个导航键/确认键的 DOWN 会被系统吞掉，用 UP 补一次按下
-                KeydroidxLog.i(TAG, "色板弹窗：孤立 UP 补处理 " + KeydroidxKeyBinding.keyName(keyCode));
-                lastHandledKey[0] = keyCode;
-                return dispatchPaletteKey(dialog, cells, context, currentColor, focus, listener,
-                        binding, new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+                return true;
             }
-            lastSeenDownKey[0] = keyCode;
-            boolean handled = dispatchPaletteKey(dialog, cells, context, currentColor, focus,
-                    listener, binding, event);
-            if (handled) {
-                lastHandledKey[0] = keyCode;
-            }
-            return handled;
+            return dispatchPaletteKey(dialog, cells, context, currentColor, focus, listener,
+                    binding, event);
         });
 
         // 同 KeydroidxOptionsDialog：Dialog 窗口的首个导航键会被触摸模式吞掉，show 后强制退出该状态
