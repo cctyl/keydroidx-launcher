@@ -468,7 +468,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		screen.minHeightDp = 40;
 		rows.add(screen);
 		Row font = Row.nav(GROUP_ICONS[1], GROUP_TITLES[1], () -> subs[1],
-				() -> toast("「字体」子页待实现（下一步）"));
+				() -> openPage(buildFontPage()));
 		font.minHeightDp = 40;
 		rows.add(font);
 		Row input = Row.nav(GROUP_ICONS[2], GROUP_TITLES[2], () -> subs[2],
@@ -533,6 +533,98 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 				+ " · 虚拟键盘 " + (touchMode ? "触屏接管" : (params.showKeyboard ? "开" : "关"));
 		subs[3] = "编码 " + encodingOf(params.systemProperties);
 		return subs;
+	}
+
+	// ============================
+	// 「字体」二级页（6 行：小/中/大字号 + 字号预设 + 缩放像素 + 抗锯齿）
+	// 对应旧界面「字体选项」组：fontSizeSmall/Medium/Large、fontApplyDimensions、fontAA
+	// ============================
+
+	/** 字号预设：与旧界面 addFontSizePreset 的 5 条数据完全一致（标题、小、中、大）。 */
+	private static final String[][] FONT_PRESETS = {
+			{"128 x 128", "9", "13", "15"},
+			{"128 x 160", "13", "15", "20"},
+			{"176 x 220", "15", "18", "22"},
+			{"240 x 320", "18", "22", "26"},
+			{"360 x 640", "22", "26", "30"},
+	};
+
+	private Page buildFontPage() {
+		List<Row> rows = new ArrayList<>();
+		rows.add(Row.value("小号字体", () -> "小号文字的字号（像素）",
+				() -> params == null ? "--" : String.valueOf(params.fontSizeSmall),
+				null,
+				() -> showNumberEditor("小号字体",
+						params == null ? 18 : params.fontSizeSmall, 1, 99,
+						value -> {
+							if (params != null) {
+								params.fontSizeSmall = value;
+							}
+						})));
+		rows.add(Row.value("中号字体", () -> "中号文字的字号（像素）",
+				() -> params == null ? "--" : String.valueOf(params.fontSizeMedium),
+				null,
+				() -> showNumberEditor("中号字体",
+						params == null ? 22 : params.fontSizeMedium, 1, 99,
+						value -> {
+							if (params != null) {
+								params.fontSizeMedium = value;
+							}
+						})));
+		rows.add(Row.value("大号字体", () -> "大号文字的字号（像素）",
+				() -> params == null ? "--" : String.valueOf(params.fontSizeLarge),
+				null,
+				() -> showNumberEditor("大号字体",
+						params == null ? 26 : params.fontSizeLarge, 1, 99,
+						value -> {
+							if (params != null) {
+								params.fontSizeLarge = value;
+							}
+						})));
+		rows.add(Row.nav(null, "字号预设", () -> "按分辨率套用推荐的三档字号",
+				() -> openPage(buildFontPresetPage())));
+		rows.add(Row.toggle("按缩放后的像素显示",
+				() -> "字体大小按缩放后的像素计算",
+				() -> params != null && params.fontApplyDimensions,
+				() -> {
+					if (params != null) {
+						params.fontApplyDimensions = !params.fontApplyDimensions;
+					}
+				}));
+		rows.add(Row.toggle("抗锯齿",
+				() -> "开启后字体边缘更平滑",
+				() -> params != null && params.fontAA,
+				() -> {
+					if (params != null) {
+						params.fontAA = !params.fontAA;
+					}
+				}));
+		return new Page("字体", rows, this::buildFontPage);
+	}
+
+	/** 字号预设页：选中即写入三档字号并返回（同旧界面选择预设后的效果）。 */
+	private Page buildFontPresetPage() {
+		List<Row> rows = new ArrayList<>();
+		for (String[] preset : FONT_PRESETS) {
+			String title = preset[0];
+			int small = Integer.parseInt(preset[1]);
+			int medium = Integer.parseInt(preset[2]);
+			int large = Integer.parseInt(preset[3]);
+			Row row = Row.nav(null, title,
+					() -> small + " / " + medium + " / " + large,
+					() -> {
+						if (params != null) {
+							params.fontSizeSmall = small;
+							params.fontSizeMedium = medium;
+							params.fontSizeLarge = large;
+						}
+						toast("已应用 " + title);
+						backPage();
+					});
+			row.showArrow = false;
+			rows.add(row);
+		}
+		return new Page("字号预设", rows, this::buildFontPresetPage);
 	}
 
 	// ============================
