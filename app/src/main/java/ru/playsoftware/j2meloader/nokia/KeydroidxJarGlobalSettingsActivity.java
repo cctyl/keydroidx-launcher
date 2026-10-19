@@ -468,6 +468,39 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 				() -> toast("「系统属性」子页待实现（下一步）"));
 		sys.minHeightDp = 40;
 		rows.add(sys);
+
+		// 5-8. 配置管理动作：与四个分组同级直接放在主列表（不进「选项」菜单）
+		Row restore = Row.nav(KeydroidxIcons.ICON_RESTORE, "恢复默认设置",
+				() -> "全部选项恢复出厂值", this::confirmResetSettings);
+		restore.minHeightDp = 36;
+		rows.add(restore);
+
+		Row resetLayout = Row.nav(KeydroidxIcons.ICON_REFRESH, "重置按键布局",
+				() -> "删除当前 profile 的按键布局", this::confirmResetKeyLayout);
+		resetLayout.minHeightDp = 36;
+		rows.add(resetLayout);
+
+		Row load = Row.nav(KeydroidxIcons.ICON_FOLDER, "加载配置文件",
+				() -> "从已保存的配置恢复", () -> {
+					selectedLoadProfile = null;
+					loadConfigChecked = true;
+					loadKeyboardChecked = true;
+					openPage(buildLoadProfilePage());
+				});
+		load.minHeightDp = 36;
+		rows.add(load);
+
+		Row save = Row.nav(KeydroidxIcons.ICON_DONE, "保存配置文件",
+				() -> "把当前设置存为配置", () -> {
+					saveProfileName = defaultProfileName();
+					saveConfigChecked = true;
+					saveKeyboardChecked = true;
+					saveDefaultChecked = false;
+					openPage(buildSaveProfilePage());
+				});
+		save.minHeightDp = 36;
+		rows.add(save);
+
 		return new Page("JAR 全局设置", rows, this::buildRootPage);
 	}
 
@@ -1761,32 +1794,16 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			return;
 		}
 		KeydroidxLog.i(TAG, "打开选项菜单");
-		List<KeydroidxOptionsDialog.OptionItem> items = new ArrayList<>();
+		// 配置管理动作已提升到主列表，「选项」只承载当前行的长说明
 		String description = currentRowDescription();
-		if (description != null) {
-			String rowTitle = rowViews.get(focusIndex).def.title;
-			items.add(new KeydroidxOptionsDialog.OptionItem(0, "本项说明", true, false,
-					() -> showTextDialog(rowTitle, description)));
+		if (description == null) {
+			toast("当前项没有说明");
+			return;
 		}
-		items.add(new KeydroidxOptionsDialog.OptionItem(0, "恢复默认设置", true, false,
-				this::confirmResetSettings));
-		items.add(new KeydroidxOptionsDialog.OptionItem(0, "重置按键布局", true, false,
-				this::confirmResetKeyLayout));
-		items.add(new KeydroidxOptionsDialog.OptionItem(0, "加载配置文件", true, false,
-				() -> {
-					selectedLoadProfile = null;
-					loadConfigChecked = true;
-					loadKeyboardChecked = true;
-					openPage(buildLoadProfilePage());
-				}));
-		items.add(new KeydroidxOptionsDialog.OptionItem(0, "保存配置文件", true, false,
-				() -> {
-					saveProfileName = defaultProfileName();
-					saveConfigChecked = true;
-					saveKeyboardChecked = true;
-					saveDefaultChecked = false;
-					openPage(buildSaveProfilePage());
-				}));
+		List<KeydroidxOptionsDialog.OptionItem> items = new ArrayList<>();
+		String rowTitle = rowViews.get(focusIndex).def.title;
+		items.add(new KeydroidxOptionsDialog.OptionItem(0, "本项说明", true, false,
+				() -> showTextDialog(rowTitle, description)));
 		KeydroidxOptionsDialog.show(getSupportFragmentManager(), "选项", items);
 	}
 
