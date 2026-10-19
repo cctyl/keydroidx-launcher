@@ -119,6 +119,12 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 	private KeydroidxKeyBinding keyBinding;
 	/** 最近一次被本层消费（DOWN）的 keyCode，用于吞掉配对的 UP / REPEAT。 */
 	private int lastHandledDownKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+	/**
+	 * 最近一次「到达本层」的 DOWN keyCode（无论是否消费）。
+	 * 用于识别孤立 UP：设备处于触摸模式时，系统会吞掉第一个方向键/确认键的 DOWN
+	 * 用于退出触摸模式，只把 UP 送进来（实测日志 action=1 code=23）。
+	 */
+	private int lastDownSeenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
 	private StatusBarController statusBarController;
 	private boolean resumedFlag = false;
@@ -2053,6 +2059,8 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			container.addView(scroll);
 		}
 		KeydroidxKeyBinding binding = new KeydroidxKeyBinding(this);
+		dialog.setOnShowListener(d -> io.github.cctyl.nokia.common.ui.focus.KeydroidxDialogFocus
+				.forceNonTouchMode(dialog));
 		dialog.setOnKeyListener((d, keyCode, event) -> {
 			if (event.getAction() != KeyEvent.ACTION_DOWN) {
 				return true;
@@ -2137,10 +2145,23 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 	public boolean dispatchKeyEvent(@NonNull KeyEvent event) {
 		if (event.getAction() != KeyEvent.ACTION_DOWN) {
 			if (event.getKeyCode() == lastHandledDownKeyCode) {
+				lastHandledDownKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+				lastDownSeenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+				return true;
+			}
+			// 孤立 UP：DOWN 被系统（触摸模式切换）吞掉，用 UP 补一次动作，
+			// 否则界面上的「第一次按键」永远无响应。
+			boolean orphanUp = event.getRepeatCount() == 0
+					&& event.getKeyCode() != lastDownSeenKeyCode
+					&& keyBinding != null;
+			lastDownSeenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+			if (orphanUp && handleOrphanUp(event)) {
 				return true;
 			}
 			return super.dispatchKeyEvent(event);
 		}
+
+		lastDownSeenKeyCode = event.getKeyCode();
 
 		if (keyBinding == null) {
 			return super.dispatchKeyEvent(event);
@@ -2178,6 +2199,28 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			return true;
 		}
 		return super.dispatchKeyEvent(event);
+	}
+
+	/**
+	 * 孤立 UP（DOWN 未到达）时补做一次按键动作：
+	 * 用合成的 DOWN 解析动作；Fragment 子页在前台时优先交给它（编辑页确认等）。
+	 */
+	private boolean handleOrphanUp(@NonNull KeyEvent event) {
+		int keyCode = event.getKeyCode();
+		KeyEvent downLike = new KeyEvent(KeyEvent.ACTION_DOWN, keyCode);
+		int action = keyBinding.resolveAction(downLike);
+		KeydroidxLog.i(TAG, "orphan UP code=" + keyCode + " action=" + action);
+		if (action < 0) {
+			return false;
+		}
+		KeydroidxFocusHost host = foregroundFocusHost();
+		if (host != null) {
+			if ((numericEditing || hexEditing) && handleEditorKey(keyCode)) {
+				return true;
+			}
+			return dispatchToFragment(host, action, keyCode);
+		}
+		return handleAction(action, keyCode);
 	}
 
 	private boolean handleAction(int action, int keyCode) {

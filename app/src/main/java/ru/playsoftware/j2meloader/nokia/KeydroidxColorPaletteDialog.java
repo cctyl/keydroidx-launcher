@@ -12,6 +12,7 @@ import android.widget.TextView;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import io.github.cctyl.nokia.common.ui.KeydroidxFontManager;
+import io.github.cctyl.nokia.common.ui.focus.KeydroidxDialogFocus;
 import io.github.cctyl.nokia.common.ui.KeydroidxTheme;
 import io.github.cctyl.nokia.common.util.KeydroidxDimens;
 import ru.playsoftware.j2meloader.R;
@@ -144,60 +145,95 @@ public class KeydroidxColorPaletteDialog {
         paintCells(context, cells, currentColor & 0xFFFFFF, focus[0], true);
 
         KeydroidxKeyBinding binding = new KeydroidxKeyBinding(context);
+        int[] lastHandledKey = {KeyEvent.KEYCODE_UNKNOWN};
+        int[] lastSeenDownKey = {KeyEvent.KEYCODE_UNKNOWN};
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) {
-                return true;
-            }
-            int action = binding.resolveAction(event);
-
-            // 长按连发：只放行方向键（网格连续移动是预期行为）
-            if (event.getRepeatCount() > 0) {
-                if (action != KeydroidxKeyBinding.ACTION_UP
-                        && action != KeydroidxKeyBinding.ACTION_DOWN
-                        && action != KeydroidxKeyBinding.ACTION_LEFT
-                        && action != KeydroidxKeyBinding.ACTION_RIGHT) {
+                // 配对 UP：吞掉
+                if (keyCode == lastHandledKey[0]) {
+                    lastHandledKey[0] = KeyEvent.KEYCODE_UNKNOWN;
+                    lastSeenDownKey[0] = KeyEvent.KEYCODE_UNKNOWN;
                     return true;
                 }
+                boolean orphan = event.getRepeatCount() == 0 && keyCode != lastSeenDownKey[0];
+                lastSeenDownKey[0] = KeyEvent.KEYCODE_UNKNOWN;
+                if (!orphan) {
+                    return true;
+                }
+                // 孤立 UP：窗口首个导航键/确认键的 DOWN 会被系统吞掉，用 UP 补一次按下
+                KeydroidxLog.i(TAG, "色板弹窗：孤立 UP 补处理 " + KeydroidxKeyBinding.keyName(keyCode));
+                lastHandledKey[0] = keyCode;
+                return dispatchPaletteKey(dialog, cells, context, currentColor, focus, listener,
+                        binding, new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
             }
-
-            if (keyCode == KeyEvent.KEYCODE_BACK
-                    || keyCode == KeyEvent.KEYCODE_SOFT_RIGHT
-                    || action == KeydroidxKeyBinding.ACTION_SOFT_RIGHT
-                    || action == KeydroidxKeyBinding.ACTION_HANGUP) {
-                KeydroidxLog.i(TAG, "色板弹窗：返回");
-                dialog.dismiss();
-                return true;
+            lastSeenDownKey[0] = keyCode;
+            boolean handled = dispatchPaletteKey(dialog, cells, context, currentColor, focus,
+                    listener, binding, event);
+            if (handled) {
+                lastHandledKey[0] = keyCode;
             }
-            if (keyCode == KeyEvent.KEYCODE_SOFT_LEFT
-                    || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
-                    || keyCode == KeyEvent.KEYCODE_ENTER
-                    || action == KeydroidxKeyBinding.ACTION_SELECT
-                    || action == KeydroidxKeyBinding.ACTION_SOFT_LEFT) {
-                pick(dialog, focus[0], listener);
-                return true;
-            }
-
-            int dir = -1;
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || action == KeydroidxKeyBinding.ACTION_UP) {
-                dir = 0;
-            } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || action == KeydroidxKeyBinding.ACTION_DOWN) {
-                dir = 1;
-            } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || action == KeydroidxKeyBinding.ACTION_LEFT) {
-                dir = 2;
-            } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || action == KeydroidxKeyBinding.ACTION_RIGHT) {
-                dir = 3;
-            }
-            if (dir >= 0) {
-                focus[0] = move(focus[0], dir);
-                KeydroidxLog.d(TAG, "move dir=" + dir + " focus=" + focus[0]);
-                paintCells(context, cells, currentColor & 0xFFFFFF, focus[0], true);
-                return true;
-            }
-            return true;
+            return handled;
         });
 
+        // 同 KeydroidxOptionsDialog：Dialog 窗口的首个导航键会被触摸模式吞掉，show 后强制退出该状态
+        dialog.setOnShowListener(d -> KeydroidxDialogFocus.forceNonTouchMode(dialog));
         dialog.show();
         KeydroidxLog.i(TAG, "色板弹窗已打开: " + title);
+    }
+
+    /**
+     * 色板弹窗按键处理（DOWN 语义）：返回/选择/方向移动/自定义行。
+     * 孤立 UP 会合成 DOWN 事件复用本方法。
+     */
+    private static boolean dispatchPaletteKey(Dialog dialog, View[] cells, Context context,
+            int currentColor, int[] focus, Listener listener, KeydroidxKeyBinding binding,
+            KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        int action = binding.resolveAction(event);
+
+        // 长按连发：只放行方向键（网格连续移动是预期行为）
+        if (event.getRepeatCount() > 0) {
+            if (action != KeydroidxKeyBinding.ACTION_UP
+                    && action != KeydroidxKeyBinding.ACTION_DOWN
+                    && action != KeydroidxKeyBinding.ACTION_LEFT
+                    && action != KeydroidxKeyBinding.ACTION_RIGHT) {
+                return true;
+            }
+        }
+
+        if (keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_SOFT_RIGHT
+                || action == KeydroidxKeyBinding.ACTION_SOFT_RIGHT
+                || action == KeydroidxKeyBinding.ACTION_HANGUP) {
+            KeydroidxLog.i(TAG, "色板弹窗：返回");
+            dialog.dismiss();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_SOFT_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || action == KeydroidxKeyBinding.ACTION_SELECT
+                || action == KeydroidxKeyBinding.ACTION_SOFT_LEFT) {
+            pick(dialog, focus[0], listener);
+            return true;
+        }
+
+        int dir = -1;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || action == KeydroidxKeyBinding.ACTION_UP) {
+            dir = 0;
+        } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || action == KeydroidxKeyBinding.ACTION_DOWN) {
+            dir = 1;
+        } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || action == KeydroidxKeyBinding.ACTION_LEFT) {
+            dir = 2;
+        } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || action == KeydroidxKeyBinding.ACTION_RIGHT) {
+            dir = 3;
+        }
+        if (dir >= 0) {
+            focus[0] = move(focus[0], dir);
+            KeydroidxLog.d(TAG, "move dir=" + dir + " focus=" + focus[0]);
+            paintCells(context, cells, currentColor & 0xFFFFFF, focus[0], true);
+        }
+        return true;
     }
 
     private static void pick(Dialog dialog, int index, Listener listener) {
