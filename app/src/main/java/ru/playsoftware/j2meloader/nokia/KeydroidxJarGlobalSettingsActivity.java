@@ -218,6 +218,9 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		int minHeightDp = 34;
 		/** 是否在行尾显示「>」：只有真正进入下一级的行才显示，执行型行必须关闭。 */
 		boolean showArrow = true;
+		/** 光标停在本行时左软键的文案与动作（null 表示沿用页面默认，如「说明」）。 */
+		String leftSoftText;
+		Runnable leftSoftAction;
 
 		static Row nav(String icon, String title, TextProvider subtitle, Runnable action) {
 			Row r = new Row();
@@ -1468,11 +1471,9 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			list.addView(rv.root);
 			rowViews.add(rv);
 		}
-		// 着色器调节页：左软键=确定、右软键=取消（设计稿屏⑮），其余页保持 选项/返回
+		// 着色器调节页：左软键=确定、右软键=取消（设计稿屏⑮），其余页由 updateBottomBar 按焦点行决定
 		if (shaderTuning) {
 			setBottomBar("确定", page.title, "取消");
-		} else {
-			setBottomBar(page.showHelp ? "说明" : "", page.title, "返回");
 		}
 		int target = (focus < 0 || focus >= rowViews.size()) ? 0 : focus;
 		setFocusIndex(target);
@@ -1694,6 +1695,26 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		selectedView.setBackground(KeydroidxTheme.createSelectionDrawable(this, 4));
 		applyRowTextColors(index, true);
 		scrollToVisible(index);
+		updateBottomBar();
+	}
+
+	/** 底栏随焦点行刷新：行级左软键（如配置行的「删除」）优先，否则沿用页面说明开关。 */
+	private void updateBottomBar() {
+		if (shaderTuning || currentPage == null) {
+			return;
+		}
+		String left = "";
+		if (focusIndex >= 0 && focusIndex < rowViews.size()) {
+			Row def = rowViews.get(focusIndex).def;
+			if (def.leftSoftText != null) {
+				left = def.leftSoftText;
+			} else if (currentPage.showHelp) {
+				left = "说明";
+			}
+		} else if (currentPage.showHelp) {
+			left = "说明";
+		}
+		setBottomBar(left, currentPage.title, "返回");
 	}
 
 	/** 聚焦行反白：名称/副行/箭头/图标/数值一并切换，非聚焦行回到主题色。 */
@@ -1840,36 +1861,14 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			Row row = Row.nav(null, profile.getName(), () -> profileSummary(profile),
 					() -> loadProfileNow(profile));
 			row.showArrow = false;
-			rows.add(row);
-		}
-		Row deleteRow = Row.nav(null, "删除配置…", () -> "删除已保存的配置（全局配置受保护）",
-				() -> openPage(buildDeleteProfilePage()));
-		deleteRow.showArrow = false;
-		rows.add(deleteRow);
-		return new Page("加载配置文件", rows, this::buildLoadProfilePage);
-	}
-
-	// ============================
-	// 删除配置（无旧界面参照，新增；全局配置 nokia_global 不可删）
-	// ============================
-
-	private Page buildDeleteProfilePage() {
-		List<Row> rows = new ArrayList<>();
-		List<Profile> profiles = ProfilesManager.getProfilesForSettings();
-		Collections.sort(profiles);
-		for (Profile profile : profiles) {
-			if (KeydroidxGlobalProfile.PROFILE_NAME.equals(profile.getName())) {
-				continue;
+			// 光标停在本配置上时左软键变「删除」；全局配置 nokia_global 受保护，不提供删除
+			if (!KeydroidxGlobalProfile.PROFILE_NAME.equals(profile.getName())) {
+				row.leftSoftText = "删除";
+				row.leftSoftAction = () -> confirmDeleteProfile(profile.getName());
 			}
-			Row row = Row.nav(null, profile.getName(), () -> "按确认后需再次确认删除",
-					() -> confirmDeleteProfile(profile.getName()));
-			row.showArrow = false;
 			rows.add(row);
 		}
-		if (rows.isEmpty()) {
-			rows.add(Row.info("（没有可删除的配置）", () -> "全局配置 nokia_global 受保护"));
-		}
-		return new Page("删除配置", rows, this::buildDeleteProfilePage);
+		return new Page("加载配置文件", rows, this::buildLoadProfilePage);
 	}
 
 	private void confirmDeleteProfile(String name) {
@@ -2238,9 +2237,17 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 					performRowAction(rowViews.get(focusIndex).def);
 				}
 				return true;
-			case KeydroidxKeyBinding.ACTION_SOFT_LEFT:
+			case KeydroidxKeyBinding.ACTION_SOFT_LEFT: {
+				// 行级左软键优先（如配置行的「删除」），否则走页面的「说明」
+				Row focused = (focusIndex >= 0 && focusIndex < rowViews.size())
+						? rowViews.get(focusIndex).def : null;
+				if (focused != null && focused.leftSoftAction != null) {
+					focused.leftSoftAction.run();
+					return true;
+				}
 				onOptions();
 				return true;
+			}
 			case KeydroidxKeyBinding.ACTION_SOFT_RIGHT:
 				backPage();
 				return true;
