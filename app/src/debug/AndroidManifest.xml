@@ -10,4 +10,13 @@
       debug 与 release 行为保持一致：jar 一律运行在 :midlet 独立进程。
     -->
 
+    <!-- 调试便利：仅 debug 变体允许 adb 直接启动按键机版 JAR 全局设置，
+         便于「新界面改值 → 旧界面核对」的对比测试；release 保持 exported=false。 -->
+    <application>
+        <activity
+            android:name=".nokia.KeydroidxJarGlobalSettingsActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+
 </manifest>

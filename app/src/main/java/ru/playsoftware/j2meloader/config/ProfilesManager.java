@@ -206,4 +206,22 @@ public class ProfilesManager {
 		}
 		params.systemProperties = sb.toString();
 	}
+
+	// ============================
+	// 按键机版设置界面入口：包内逻辑原样转发，仅放宽可见性（不改变任何行为）
+	// ============================
+
+	public static ArrayList<Profile> getProfilesForSettings() {
+		return getProfiles();
+	}
+
+	public static void loadForSettings(Profile from, String toPath, boolean config, boolean keyboard)
+			throws IOException {
+		load(from, toPath, config, keyboard);
+	}
+
+	public static void saveForSettings(Profile profile, String fromPath, boolean config, boolean keyboard)
+			throws IOException {
+		save(profile, fromPath, config, keyboard);
+	}
 }

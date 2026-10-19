@@ -35,7 +35,8 @@ public class ShaderInfo implements Comparable<ShaderInfo>, Parcelable {
 	String author;
 	transient boolean outputResolution;
 	transient boolean upscaling;
-	transient Setting[] settings = new Setting[4];
+	/** 供按键机版设置界面的「着色器调节」读取（原包私有，仅放宽可见性）。 */
+	public transient Setting[] settings = new Setting[4];
 	@SerializedName("Settings")
 	public float[] values;
 
@@ -97,6 +98,30 @@ public class ShaderInfo implements Comparable<ShaderInfo>, Parcelable {
 			return new ShaderInfo[size];
 		}
 	};
+
+	/**
+	 * 若尚无调节值（values == null），用各参数默认值（Setting.def）初始化。
+	 * <p>
+	 * 与旧设置界面着色器下拉选中时的行为完全一致（见 ConfigActivity.initShaderSpinner
+	 * 的 onItemSelected）：首次选中某着色器时生成一份默认 values，供运行时与
+	 * 「着色器调节」使用。供按键机版设置界面复用，不改变旧代码路径。
+	 */
+	public void initDefaultValues() {
+		float[] values = this.values;
+		if (values == null) {
+			for (int i = 0; i < 4; i++) {
+				if (settings[i] != null) {
+					if (values == null) {
+						values = new float[4];
+					}
+					values[i] = settings[i].def;
+				}
+			}
+		}
+		if (values != null) {
+			this.values = values;
+		}
+	}
 
 	public void set(String line) {
 		int es = line.indexOf('=');
@@ -237,12 +262,13 @@ public class ShaderInfo implements Comparable<ShaderInfo>, Parcelable {
 		dest.writeArray(settings);
 	}
 
-	static class Setting implements Parcelable {
-		String name;
-		float def;
-		float min;
-		float max;
-		float step;
+	/** 着色器参数定义（名称/默认/最小/最大/步进），供调节页读取。 */
+	public static class Setting implements Parcelable {
+		public String name;
+		public float def;
+		public float min;
+		public float max;
+		public float step;
 
 		protected Setting(Parcel in) {
 			name = in.readString();

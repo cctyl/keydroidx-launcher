@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- JAR 全局设置（按键机版）主列表页：壁纸层 + 顶栏 + 分组列表 + 底部软键栏。
-     结构与 activity_keydroidx.xml 完全一致（KeydroidxBaseActivity 依赖
+     结构与 activity_keydroidx.xml 一致（KeydroidxBaseActivity 依赖
      topPanel / tvTime / bottomPanel / debugWatermark 等 id；壁纸层 id=wallpaper
      由 Activity 用 KeydroidxTheme.createBackgroundDrawable / KeydroidxWallpaper 铺
-     主题渐变与自定义壁纸，禁止透出主题默认白底）。中间面板直接放列表
-     （行由代码构建，见 KeydroidxJarGlobalSettingsActivity#buildList）。 -->
+     主题渐变与自定义壁纸，禁止透出主题默认白底）。
+     midPanel 内分两层：列表（页面栈渲染）在下，pageContainer 承载生态 Fragment
+     子页（如 KeydroidxTextInputFragment 数字/文本全屏编辑），Fragment 显示时覆盖列表。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -24,23 +25,35 @@
 
         <include layout="@layout/keydroidx_top_bar" />
 
-        <ScrollView
-            android:id="@+id/jarSettingsScroll"
+        <FrameLayout
+            android:id="@+id/midPanel"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:fillViewport="true"
-            android:scrollbars="none">
+            android:layout_weight="1">
 
-            <LinearLayout
-                android:id="@+id/jarSettingsList"
+            <ScrollView
+                android:id="@+id/jarSettingsScroll"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="4dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="4dp" />
-        </ScrollView>
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/jarSettingsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="4dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="4dp" />
+            </ScrollView>
+
+            <!-- 生态 Fragment 子页容器（replace 目标；空时列表可见） -->
+            <FrameLayout
+                android:id="@+id/pageContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
 
         <include layout="@layout/keydroidx_bottom_bar" />
     </LinearLayout>

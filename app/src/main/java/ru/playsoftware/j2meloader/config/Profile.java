@@ -71,11 +71,12 @@ public class Profile implements Comparable<Profile> {
 		return name.toLowerCase().compareTo(o.name.toLowerCase());
 	}
 
-	boolean hasConfig() {
+	/** 供按键机版「加载/保存配置文件」判断文件是否存在（原包私有，仅放宽可见性）。 */
+	public boolean hasConfig() {
 		return getConfig().exists();
 	}
 
-	boolean hasKeyLayout() {
+	public boolean hasKeyLayout() {
 		return getKeyLayout().exists();
 	}
 
