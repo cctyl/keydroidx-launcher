@@ -108,7 +108,6 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 	private float[] shaderTuneBackup;
 
 	// 加载/保存配置文件（对应旧界面 LoadProfileDialog / SaveProfileDialog 的选项）
-	private Profile selectedLoadProfile;
 	private boolean loadConfigChecked = true;
 	private boolean loadKeyboardChecked = true;
 	private String saveProfileName = "";
@@ -210,6 +209,8 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		Runnable action;
 		StepHandler step;
 		int minHeightDp = 34;
+		/** 是否在行尾显示「>」：只有真正进入下一级的行才显示，执行型行必须关闭。 */
+		boolean showArrow = true;
 
 		static Row nav(String icon, String title, TextProvider subtitle, Runnable action) {
 			Row r = new Row();
@@ -473,16 +474,17 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		Row restore = Row.nav(KeydroidxIcons.ICON_RESTORE, "恢复默认设置",
 				() -> "全部选项恢复出厂值", this::confirmResetSettings);
 		restore.minHeightDp = 36;
+		restore.showArrow = false;
 		rows.add(restore);
 
 		Row resetLayout = Row.nav(KeydroidxIcons.ICON_REFRESH, "重置按键布局",
 				() -> "删除当前 profile 的按键布局", this::confirmResetKeyLayout);
 		resetLayout.minHeightDp = 36;
+		resetLayout.showArrow = false;
 		rows.add(resetLayout);
 
 		Row load = Row.nav(KeydroidxIcons.ICON_FOLDER, "加载配置文件",
 				() -> "从已保存的配置恢复", () -> {
-					selectedLoadProfile = null;
 					loadConfigChecked = true;
 					loadKeyboardChecked = true;
 					openPage(buildLoadProfilePage());
@@ -1535,6 +1537,9 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 
 		switch (def.type) {
 			case Row.NAV: {
+				if (!def.showArrow) {
+					break;
+				}
 				TextView arrow = new TextView(this);
 				LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
 						LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1809,61 +1814,38 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 
 	private Page buildLoadProfilePage() {
 		List<Row> rows = new ArrayList<>();
+		// 先决定本次要搬运的内容，再选配置：选中配置即加载，不再需要「加载」行
+		rows.add(Row.toggle("包含屏幕配置",
+				() -> loadConfigChecked ? "将覆盖当前屏幕/字体/系统属性" : "不加载屏幕设置",
+				() -> loadConfigChecked,
+				() -> loadConfigChecked = !loadConfigChecked));
+		rows.add(Row.toggle("包含按键布局",
+				() -> loadKeyboardChecked ? "将覆盖当前按键布局" : "不加载按键布局",
+				() -> loadKeyboardChecked,
+				() -> loadKeyboardChecked = !loadKeyboardChecked));
 		List<Profile> profiles = ProfilesManager.getProfilesForSettings();
 		Collections.sort(profiles);
 		if (profiles.isEmpty()) {
 			rows.add(Row.info("（暂无已保存的配置）", () -> "可先用「保存配置文件」创建"));
 		}
 		for (Profile profile : profiles) {
-			boolean selected = selectedLoadProfile != null
-					&& selectedLoadProfile.getName().equals(profile.getName());
-			rows.add(Row.nav(null, (selected ? "✓ " : "") + profile.getName(),
-					() -> profileSummary(profile),
-					() -> {
-						selectedLoadProfile = profile;
-						// 同旧弹窗 onItemClick：勾选状态取文件是否存在
-						loadConfigChecked = profile.hasConfig() || profile.hasOldConfig();
-						loadKeyboardChecked = profile.hasKeyLayout();
-						rebuildCurrentPage();
-					}));
+			Row row = Row.nav(null, profile.getName(), () -> profileSummary(profile),
+					() -> loadProfileNow(profile));
+			row.showArrow = false;
+			rows.add(row);
 		}
-		rows.add(Row.toggle("包含屏幕配置",
-				() -> loadConfigChecked ? "将覆盖当前屏幕/字体/系统属性" : "不加载屏幕设置",
-				() -> loadConfigChecked,
-				() -> {
-					if (selectedLoadProfile == null) {
-						toast("请先选择配置");
-						return;
-					}
-					loadConfigChecked = !loadConfigChecked;
-				}));
-		rows.add(Row.toggle("包含按键布局",
-				() -> loadKeyboardChecked ? "将覆盖当前按键布局" : "不加载按键布局",
-				() -> loadKeyboardChecked,
-				() -> {
-					if (selectedLoadProfile == null) {
-						toast("请先选择配置");
-						return;
-					}
-					loadKeyboardChecked = !loadKeyboardChecked;
-				}));
-		rows.add(Row.nav(null, "加载",
-				() -> selectedLoadProfile == null ? "请先选择配置" : "立即加载所选配置",
-				this::doLoadProfile));
 		return new Page("加载配置文件", rows, this::buildLoadProfilePage);
 	}
 
 	private String profileSummary(Profile profile) {
 		boolean hasConfig = profile.hasConfig() || profile.hasOldConfig();
 		return (hasConfig ? "有屏幕配置" : "无屏幕配置")
-				+ " · " + (profile.hasKeyLayout() ? "有按键布局" : "无按键布局");
+				+ " · " + (profile.hasKeyLayout() ? "有按键布局" : "无按键布局")
+				+ " · 按确认加载";
 	}
 
-	private void doLoadProfile() {
-		if (selectedLoadProfile == null) {
-			toast("请先选择配置");
-			return;
-		}
+	/** 选中配置即执行加载（开关决定覆盖内容），完成后返回主列表。 */
+	private void loadProfileNow(Profile profile) {
 		if (!loadConfigChecked && !loadKeyboardChecked) {
 			toast("请至少选择一项内容");
 			return;
@@ -1872,11 +1854,11 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			return;
 		}
 		try {
-			ProfilesManager.loadForSettings(selectedLoadProfile, configDir.getPath(),
+			ProfilesManager.loadForSettings(profile, configDir.getPath(),
 					loadConfigChecked, loadKeyboardChecked);
 			// 同旧界面：加载后重读配置并刷新页面
 			loadParams();
-			toast("已加载 " + selectedLoadProfile.getName());
+			toast("已加载 " + profile.getName());
 			backPage();
 		} catch (IOException e) {
 			KeydroidxLog.e(TAG, "加载配置文件失败", e);
@@ -1903,7 +1885,9 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		rows.add(Row.toggle("设为默认配置", () -> "新建应用默认使用该配置",
 				() -> saveDefaultChecked,
 				() -> saveDefaultChecked = !saveDefaultChecked));
-		rows.add(Row.nav(null, "保存", () -> "写入配置文件", this::doSaveProfile));
+		Row saveRow = Row.nav(null, "保存", () -> "写入配置文件", this::doSaveProfile);
+		saveRow.showArrow = false;
+		rows.add(saveRow);
 		return new Page("保存配置文件", rows, this::buildSaveProfilePage);
 	}
 
