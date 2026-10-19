@@ -553,7 +553,11 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		List<Row> rows = new ArrayList<>();
 		rows.add(Row.value("小号字体", () -> "小号文字的字号（像素）",
 				() -> params == null ? "--" : String.valueOf(params.fontSizeSmall),
-				null,
+				delta -> {
+					if (params != null) {
+						params.fontSizeSmall = clamp(params.fontSizeSmall + delta, 1, 99);
+					}
+				},
 				() -> showNumberEditor("小号字体",
 						params == null ? 18 : params.fontSizeSmall, 1, 99,
 						value -> {
@@ -563,7 +567,11 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 						})));
 		rows.add(Row.value("中号字体", () -> "中号文字的字号（像素）",
 				() -> params == null ? "--" : String.valueOf(params.fontSizeMedium),
-				null,
+				delta -> {
+					if (params != null) {
+						params.fontSizeMedium = clamp(params.fontSizeMedium + delta, 1, 99);
+					}
+				},
 				() -> showNumberEditor("中号字体",
 						params == null ? 22 : params.fontSizeMedium, 1, 99,
 						value -> {
@@ -573,7 +581,11 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 						})));
 		rows.add(Row.value("大号字体", () -> "大号文字的字号（像素）",
 				() -> params == null ? "--" : String.valueOf(params.fontSizeLarge),
-				null,
+				delta -> {
+					if (params != null) {
+						params.fontSizeLarge = clamp(params.fontSizeLarge + delta, 1, 99);
+					}
+				},
 				() -> showNumberEditor("大号字体",
 						params == null ? 26 : params.fontSizeLarge, 1, 99,
 						value -> {
