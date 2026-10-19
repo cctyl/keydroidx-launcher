@@ -148,11 +148,18 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		final String title;
 		final List<Row> rows;
 		final PageBuilder builder;
+		/** 该页是否有行级长说明：只有 true 的页面，左软键才显示「说明」。 */
+		final boolean showHelp;
 
 		Page(String title, List<Row> rows, PageBuilder builder) {
+			this(title, rows, builder, false);
+		}
+
+		Page(String title, List<Row> rows, PageBuilder builder, boolean showHelp) {
 			this.title = title;
 			this.rows = rows;
 			this.builder = builder;
+			this.showHelp = showHelp;
 		}
 	}
 
@@ -683,7 +690,8 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 					}
 				}));
 
-		return new Page("屏幕与显示", rows, this::buildScreenPage);
+		// 只有本页的「隐藏软键栏 / 强制铺满 / 缩放类型」有长说明，其余页面不显示「说明」
+		return new Page("屏幕与显示", rows, this::buildScreenPage, true);
 	}
 
 	// ============================
@@ -1330,7 +1338,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			setBottomBar(toText(page.getSoftLeftText()), toText(page.getPageTitle()),
 					toText(page.getSoftRightText()));
 		} else if (currentPage != null) {
-			setBottomBar("说明", currentPage.title, "返回");
+			setBottomBar(currentPage.showHelp ? "说明" : "", currentPage.title, "返回");
 		}
 	}
 
@@ -1342,7 +1350,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			getSupportFragmentManager().popBackStack();
 		}
 		if (currentPage != null) {
-			setBottomBar("说明", currentPage.title, "返回");
+			setBottomBar(currentPage.showHelp ? "说明" : "", currentPage.title, "返回");
 		}
 	}
 
@@ -1464,7 +1472,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		if (shaderTuning) {
 			setBottomBar("确定", page.title, "取消");
 		} else {
-			setBottomBar("说明", page.title, "返回");
+			setBottomBar(page.showHelp ? "说明" : "", page.title, "返回");
 		}
 		int target = (focus < 0 || focus >= rowViews.size()) ? 0 : focus;
 		setFocusIndex(target);
@@ -1834,7 +1842,52 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 			row.showArrow = false;
 			rows.add(row);
 		}
+		Row deleteRow = Row.nav(null, "删除配置…", () -> "删除已保存的配置（全局配置受保护）",
+				() -> openPage(buildDeleteProfilePage()));
+		deleteRow.showArrow = false;
+		rows.add(deleteRow);
 		return new Page("加载配置文件", rows, this::buildLoadProfilePage);
+	}
+
+	// ============================
+	// 删除配置（无旧界面参照，新增；全局配置 nokia_global 不可删）
+	// ============================
+
+	private Page buildDeleteProfilePage() {
+		List<Row> rows = new ArrayList<>();
+		List<Profile> profiles = ProfilesManager.getProfilesForSettings();
+		Collections.sort(profiles);
+		for (Profile profile : profiles) {
+			if (KeydroidxGlobalProfile.PROFILE_NAME.equals(profile.getName())) {
+				continue;
+			}
+			Row row = Row.nav(null, profile.getName(), () -> "按确认后需再次确认删除",
+					() -> confirmDeleteProfile(profile.getName()));
+			row.showArrow = false;
+			rows.add(row);
+		}
+		if (rows.isEmpty()) {
+			rows.add(Row.info("（没有可删除的配置）", () -> "全局配置 nokia_global 受保护"));
+		}
+		return new Page("删除配置", rows, this::buildDeleteProfilePage);
+	}
+
+	private void confirmDeleteProfile(String name) {
+		List<KeydroidxOptionsDialog.OptionItem> items = new ArrayList<>();
+		items.add(new KeydroidxOptionsDialog.OptionItem(0, "删除", true, false,
+				() -> doDeleteProfile(name)));
+		items.add(new KeydroidxOptionsDialog.OptionItem(0, "取消", true, false, () -> {
+		}));
+		KeydroidxOptionsDialog.show(getSupportFragmentManager(),
+				"删除配置\n确定删除「" + name + "」？", items);
+	}
+
+	private void doDeleteProfile(String name) {
+		File dir = new File(Config.getProfilesDir(), name);
+		boolean deleted = FileUtils.deleteDirectory(dir);
+		KeydroidxLog.i(TAG, "删除配置 " + name + " -> " + deleted);
+		toast(deleted ? "已删除 " + name : "删除失败");
+		rebuildCurrentPage();
 	}
 
 	private String profileSummary(Profile profile) {
