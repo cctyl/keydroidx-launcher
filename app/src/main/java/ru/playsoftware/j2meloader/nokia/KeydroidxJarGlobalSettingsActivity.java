@@ -69,7 +69,7 @@ import ru.playsoftware.j2meloader.util.FileUtils;
  * {@link KeydroidxTheme#createSoftKeyDrawable} 底栏、{@link StatusBarController} 顶栏。
  * <p>
  * 按键语义：UP/DOWN 移焦点（循环）；CENTER 进入/切换/编辑；LEFT/RIGHT 调数值；
- * 左软键选项；右软键/BACK 返回上一级。
+ * 左软键说明（当前行长文案）；右软键/BACK 返回上一级。
  */
 public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 		implements KeydroidxPageHost {
@@ -1328,7 +1328,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			setBottomBar(toText(page.getSoftLeftText()), toText(page.getPageTitle()),
 					toText(page.getSoftRightText()));
 		} else if (currentPage != null) {
-			setBottomBar("选项", currentPage.title, "返回");
+			setBottomBar("说明", currentPage.title, "返回");
 		}
 	}
 
@@ -1340,7 +1340,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			getSupportFragmentManager().popBackStack();
 		}
 		if (currentPage != null) {
-			setBottomBar("选项", currentPage.title, "返回");
+			setBottomBar("说明", currentPage.title, "返回");
 		}
 	}
 
@@ -1462,7 +1462,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 		if (shaderTuning) {
 			setBottomBar("确定", page.title, "取消");
 		} else {
-			setBottomBar("选项", page.title, "返回");
+			setBottomBar("说明", page.title, "返回");
 		}
 		int target = (focus < 0 || focus >= rowViews.size()) ? 0 : focus;
 		setFocusIndex(target);
@@ -1793,8 +1793,8 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 			confirmShaderTune();
 			return;
 		}
-		KeydroidxLog.i(TAG, "打开选项菜单");
-		// 配置管理动作已提升到主列表，「选项」只承载当前行的长说明
+		KeydroidxLog.i(TAG, "打开说明");
+		// 配置管理动作已提升到主列表，左软键只承载当前行的长说明
 		String description = currentRowDescription();
 		if (description == null) {
 			toast("当前项没有说明");
@@ -1804,7 +1804,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
 		String rowTitle = rowViews.get(focusIndex).def.title;
 		items.add(new KeydroidxOptionsDialog.OptionItem(0, "本项说明", true, false,
 				() -> showTextDialog(rowTitle, description)));
-		KeydroidxOptionsDialog.show(getSupportFragmentManager(), "选项", items);
+		KeydroidxOptionsDialog.show(getSupportFragmentManager(), "说明", items);
 	}
 
 	// ============================
