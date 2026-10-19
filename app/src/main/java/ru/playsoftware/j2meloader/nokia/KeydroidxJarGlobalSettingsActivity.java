@@ -71,7 +71,7 @@ import ru.playsoftware.j2meloader.util.FileUtils;
  * 按键语义：UP/DOWN 移焦点（循环）；CENTER 进入/切换/编辑；LEFT/RIGHT 调数值；
  * 左软键说明（当前行长文案）；右软键/BACK 返回上一级。
  */
-public class KeydroidxJarGlobalSettingsActivity extends KeydroidxBaseActivity
+public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActivity
 		implements KeydroidxPageHost {
 
 	private static final String TAG = "JarGlobalSettings";

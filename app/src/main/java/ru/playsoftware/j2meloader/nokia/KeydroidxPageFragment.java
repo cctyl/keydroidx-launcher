@@ -25,8 +25,8 @@ import ru.playsoftware.j2meloader.R;
  * <ol>
  *   <li>{@link #onCreateView}（final）：自动 inflate {@link #getLayoutRes()} 声明的布局；</li>
  *   <li>{@link #onViewCreated}（final）：自动执行
- *       {@link KeydroidxBaseActivity#scaleMidContent(View, boolean)} 缩放 +
- *       {@link KeydroidxBaseActivity#fixMidContentHeight(View, boolean)} 高度调整（topAlign 时）+
+ *       {@link KeydroidxCompatBaseActivity#scaleMidContent(View, boolean)} 缩放 +
+ *       {@link KeydroidxCompatBaseActivity#fixMidContentHeight(View, boolean)} 高度调整（topAlign 时）+
  *       壁纸设置 → 回调 {@link #onPageCreated(View, Bundle)} → 最后
  *       {@link KeydroidxDesktopActivity#refreshPageBar()} 底部菜单栏装配；</li>
  *   <li>{@link #onPageCreated(View, Bundle)}：子类唯一初始化钩子，替代原先

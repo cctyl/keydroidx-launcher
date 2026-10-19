@@ -51,7 +51,7 @@ public class StatusBarController {
 	private static final String TAG = "KeydroidxSB";
 	private static final int REQ_PHONE_STATE = 1001;
 
-	private final KeydroidxBaseActivity activity;
+	private final KeydroidxCompatBaseActivity activity;
 	private ImageView ivSignal1, ivSignal2, ivWifi, ivBluetooth, ivAirplane, ivBattery;
 	private KeydroidxBatteryDrawable batteryDrawable;
 	private LinearLayout sim1Container, sim2Container;
@@ -111,7 +111,7 @@ public class StatusBarController {
 		}
 	};
 
-	public StatusBarController(KeydroidxBaseActivity activity) {
+	public StatusBarController(KeydroidxCompatBaseActivity activity) {
 		this.activity = activity;
 	}
 

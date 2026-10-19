@@ -722,7 +722,7 @@ public class KeydroidxSettingsStorage {
 
 	/**
 	 * 读取用户字体缩放系数（桌面设置 → 字体大小），默认 1.0。
-	 * 静态方法：供 {@link KeydroidxBaseActivity#attachBaseContext} 在 Activity 早期读取。
+	 * 静态方法：供 {@link KeydroidxCompatBaseActivity#attachBaseContext} 在 Activity 早期读取。
 	 */
 	public static float getFontScale(Context ctx) {
 		return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -51,7 +51,7 @@
 
         <!-- 右栏：FrameLayout 承载右软键文本（靠 end）与 Debug 水印（靠 start，
              即中间标题右侧的空位）。不改动三栏 weight，中间标题仍严格居中。
-             水印默认 GONE，仅 debug 构建由 KeydroidxBaseActivity 置 VISIBLE。 -->
+             水印默认 GONE，仅 debug 构建由 KeydroidxCompatBaseActivity 置 VISIBLE。 -->
         <FrameLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- JAR 全局设置（按键机版）主列表页：壁纸层 + 顶栏 + 分组列表 + 底部软键栏。
-     结构与 activity_keydroidx.xml 一致（KeydroidxBaseActivity 依赖
+     结构与 activity_keydroidx.xml 一致（KeydroidxCompatBaseActivity 依赖
      topPanel / tvTime / bottomPanel / debugWatermark 等 id；壁纸层 id=wallpaper
      由 Activity 用 KeydroidxTheme.createBackgroundDrawable / KeydroidxWallpaper 铺
      主题渐变与自定义壁纸，禁止透出主题默认白底）。

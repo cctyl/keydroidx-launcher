@@ -51,7 +51,7 @@ import ru.playsoftware.mini_shizuku.Shizuku;
  * 每次从其他应用按 Home 键返回时都会触发 onNewIntent()，
  * 此时应清除返回栈并回到桌面待机屏。
  */
-public class KeydroidxDesktopActivity extends KeydroidxBaseActivity
+public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		implements KeydroidxPageHost, KeyResolver {
 
 	private static final String ACTION_HOME = Intent.ACTION_MAIN;

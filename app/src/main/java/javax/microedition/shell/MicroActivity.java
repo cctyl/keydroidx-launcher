@@ -140,7 +140,7 @@ public class MicroActivity extends AppCompatActivity {
 		} catch (Exception ignored) {
 		}
 
-		// 对齐 KeydroidxBaseActivity 标准 DPI 吸附逻辑，确保桌面与 JAR 进程拥有完全一致的 density，消除键盘高度跳变
+		// 对齐 KeydroidxCompatBaseActivity 标准 DPI 吸附逻辑，确保桌面与 JAR 进程拥有完全一致的 density，消除键盘高度跳变
 		int dpi = config.densityDpi;
 		int fixed = dpi;
 		int[] standards = {120, 160, 213, 240, 320, 480, 640};

@@ -17,6 +17,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import io.github.cctyl.nokia.common.ui.KeydroidxFontManager;
+import io.github.cctyl.nokia.common.ui.focus.KeydroidxWindowFocus;
 import io.github.cctyl.nokia.common.util.KeydroidxDimens;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import java.text.SimpleDateFormat;
@@ -39,8 +40,8 @@ import ru.playsoftware.j2meloader.R;
  * 这样无论何种分辨率，顶栏/底栏/左右都铺满屏幕，多出的空位由壁纸背景自然填充，
  * 呈现怀旧的全屏效果。
  */
-public abstract class KeydroidxBaseActivity extends AppCompatActivity {
-	private static final String TAG = "KeydroidxBaseActivity";
+public abstract class KeydroidxCompatBaseActivity extends AppCompatActivity {
+	private static final String TAG = "KeydroidxCompatBaseActivity";
 
 	/**
 	 * 部分低分辨率设备（如 320x480 且系统 density 非标准，例如 136 DPI → density=0.85）
@@ -213,30 +214,10 @@ public abstract class KeydroidxBaseActivity extends AppCompatActivity {
 	/**
 	 * 保证窗口内永远有 View 持有焦点，杜绝 Android 在 Touch Mode 下把首个方向键/确认键
 	 * 用于「退出触摸模式 + 寻焦」而直接吞掉（表现为第一次按键无效、第二次才生效）。
-	 * 规范见 keydroidx-core/docs/NOKIA_DEVELOPMENT_RULES「进入界面后首个方向键被吞规范」。
+	 * 实现由 key-core 的 {@link KeydroidxWindowFocus} 统一提供，避免两套基类重复维护。
 	 */
 	protected void ensureActiveFocus() {
-		View target = getCurrentFocus();
-		if (target == null) {
-			target = findViewById(R.id.midPanel);
-		}
-		if (target == null && getWindow() != null) {
-			target = getWindow().getDecorView();
-		}
-		if (target == null) {
-			return;
-		}
-		target.setFocusable(true);
-		target.setFocusableInTouchMode(true);
-		target.requestFocus();
-		final View focusTarget = target;
-		target.post(() -> {
-			if (getCurrentFocus() == null) {
-				focusTarget.setFocusable(true);
-				focusTarget.setFocusableInTouchMode(true);
-				focusTarget.requestFocus();
-			}
-		});
+		KeydroidxWindowFocus.ensureActiveFocus(this, findViewById(R.id.midPanel));
 	}
 
 	@Override

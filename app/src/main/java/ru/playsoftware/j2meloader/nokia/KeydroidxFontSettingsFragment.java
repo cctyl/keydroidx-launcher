@@ -208,8 +208,8 @@ public class KeydroidxFontSettingsFragment extends KeydroidxListPageFragment {
 			KeydroidxFontManager.invalidate();
 			Toast.makeText(requireContext(),
 					"已删除 " + item.name + "，字体已切换为系统默认", Toast.LENGTH_LONG).show();
-			if (getActivity() instanceof KeydroidxBaseActivity) {
-				((KeydroidxBaseActivity) getActivity()).recreate();
+			if (getActivity() instanceof KeydroidxCompatBaseActivity) {
+				((KeydroidxCompatBaseActivity) getActivity()).recreate();
 			} else {
 				rebuildListKeepingFocus();
 			}
@@ -316,8 +316,8 @@ public class KeydroidxFontSettingsFragment extends KeydroidxListPageFragment {
 			KeydroidxFontManager.invalidate();
 			rebuildList();
 			Toast.makeText(requireContext(), "字体导入成功并已应用！", Toast.LENGTH_SHORT).show();
-			if (getActivity() instanceof KeydroidxBaseActivity) {
-				((KeydroidxBaseActivity) getActivity()).recreate();
+			if (getActivity() instanceof KeydroidxCompatBaseActivity) {
+				((KeydroidxCompatBaseActivity) getActivity()).recreate();
 			}
 		});
 	}
@@ -333,8 +333,8 @@ public class KeydroidxFontSettingsFragment extends KeydroidxListPageFragment {
 			Toast.makeText(requireContext(), "已选用字体：" + chosen.name, Toast.LENGTH_SHORT).show();
 
 			// 刷新界面呈现
-			if (getActivity() instanceof KeydroidxBaseActivity) {
-				((KeydroidxBaseActivity) getActivity()).recreate();
+			if (getActivity() instanceof KeydroidxCompatBaseActivity) {
+				((KeydroidxCompatBaseActivity) getActivity()).recreate();
 			} else {
 				rebuildList();
 			}
