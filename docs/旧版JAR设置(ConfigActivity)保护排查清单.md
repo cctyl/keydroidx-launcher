@@ -3,8 +3,12 @@
 > 用途：按键机版「JAR 全局设置」改造期间及以后，任何提交前都按本文档核对，确保**只改 UI、不动旧版 JAR 设置的逻辑**。
 >
 > 保护对象：`config.ConfigActivity` 承载的旧版 JAR 设置，共两种形态，共用同一个类：
-> - **全局 JAR 设置**：百宝箱入口，`ACTION_EDIT_PROFILE` + `nokia_global`（`isGlobalProfile = true`）
-> - **单应用配置编辑**：配置列表（`ProfilesActivity`）进入某个 profile
+> - **全局 JAR 设置**：`ACTION_EDIT_PROFILE` + `nokia_global`（`isGlobalProfile = true`），入口为按键机版设置页末行「原版设置界面」
+> - **单应用配置编辑**：配置列表（`ProfilesActivity`）进入某个 profile；按键机版单应用设置页的「原版设置界面」也走这里
+>
+> 入口变化（2026-10）：百宝箱「JAR全局设置」格子与单应用的「选项 → 设置」**已改为进入按键机版界面**
+> （`nokia/KeydroidxJarGlobalSettingsActivity`），旧界面不再直接暴露在百宝箱一级入口，
+> 而是作为新界面里的「原版设置界面」兜底入口保留。旧界面本身与 `openGlobalSettings()` 逻辑未改动。
 >
 > 原则：旧界面与其依赖的配置模型、存储、对话框、布局、J2ME 运行时属于"骨架"，只允许新增新 UI 文件，不允许修改这些文件的逻辑。
 
@@ -57,7 +61,8 @@ git diff --name-only <起始提交>..HEAD
 
 > 注意：`ConfigActivity` 继承的是 `base/BaseActivity`，**不继承** `KeydroidxCompatBaseActivity`。任何针对按键机基类的改动都不会作用于旧界面。
 >
-> 「全局 JAR 设置」没有独立的类：百宝箱入口经 `KeydroidxGlobalProfile.openGlobalSettings()` 打开 `ConfigActivity`，全局身份由 `KeydroidxGlobalProfile.PROFILE_NAME = "nokia_global"` 判定（`ConfigActivity` 第 111 行）。因此修改 `nokia_global` 名称常量或 `openGlobalSettings` 等同于修改旧界面入口。
+> 「全局 JAR 设置」没有独立的类：`KeydroidxGlobalProfile.openGlobalSettings()` 打开 `ConfigActivity`，全局身份由 `KeydroidxGlobalProfile.PROFILE_NAME = "nokia_global"` 判定（`ConfigActivity` 第 111 行）。因此修改 `nokia_global` 名称常量或 `openGlobalSettings` 等同于修改旧界面入口。
+> 该方法现在由按键机版设置页的「原版设置界面」调用（`KeydroidxJarGlobalSettingsActivity.openLegacySettings()`），调用前会先 `persist()` 落盘。
 
 ---
 
@@ -82,7 +87,7 @@ git diff --name-only <起始提交>..HEAD
 
 | 文件 | 说明 |
 |---|---|
-| `nokia/KeydroidxJarGlobalSettingsActivity.java` | 按键机版 JAR 全局设置主界面 |
+| `nokia/KeydroidxJarGlobalSettingsActivity.java` | 按键机版 JAR 设置主界面：同一 Activity 承载全局设置（`templates/nokia_global`）与单个 JAR 设置（`configs/<jar 目录名>`）两种形态 |
 | `nokia/KeydroidxColorPaletteDialog.java` | 新界面 4×4 色板 |
 | `nokia/KeydroidxCompatBaseActivity.java` | 按键机 UI 兼容基类（桌面、新设置共用） |
 | `nokia/KeydroidxDesktopActivity.java` | 按键机桌面 |

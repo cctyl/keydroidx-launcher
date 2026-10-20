@@ -213,7 +213,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".settings.KeyMapperActivity" android:exported="false" />
-        <!-- JAR 全局设置（按键机版）：与旧版 ConfigActivity 并存供对比，入口在百宝箱左软键菜单 -->
+        <!-- JAR 设置（按键机版）：同一 Activity 承载全局设置与单个 JAR 应用设置，
+             与旧版 ConfigActivity 并存（旧界面可从新界面「原版设置界面」进入） -->
         <activity
             android:name=".nokia.KeydroidxJarGlobalSettingsActivity"
             android:exported="false"

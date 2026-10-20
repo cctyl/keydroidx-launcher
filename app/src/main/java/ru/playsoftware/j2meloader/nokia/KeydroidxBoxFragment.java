@@ -41,7 +41,6 @@ import ru.playsoftware.j2meloader.R;
 import ru.playsoftware.j2meloader.applist.AppItem;
 import ru.playsoftware.j2meloader.applist.AppListModel;
 import ru.playsoftware.j2meloader.appsdb.AppRepository;
-import ru.playsoftware.j2meloader.config.Config;
 import ru.playsoftware.j2meloader.filepicker.FilteredFilePickerFragment;
 import ru.playsoftware.j2meloader.util.AppUtils;
 import ru.playsoftware.j2meloader.util.Constants;
@@ -743,7 +742,8 @@ public class KeydroidxBoxFragment extends KeydroidxPageFragment {
 		items.add(new KeydroidxOptionsDialog.OptionItem(KeydroidxIcons.ICON_SETTINGS,
 				"设置", true, false, () -> {
 			KeydroidxLog.i(TAG, "选项菜单-设置: " + app.getTitle());
-			Config.startApp(requireContext(), app.getTitle(), app.getPathExt(), true);
+			KeydroidxJarGlobalSettingsActivity.openForApp(requireContext(),
+					app.getTitle(), app.getPathExt());
 		}));
 		items.add(new KeydroidxOptionsDialog.OptionItem(KeydroidxIcons.ICON_DELETE,
 				"卸载", true, false, () -> {

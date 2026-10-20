@@ -1,6 +1,7 @@
 package ru.playsoftware.j2meloader.nokia;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -57,17 +58,24 @@ import ru.playsoftware.j2meloader.config.ProfileModel;
 import ru.playsoftware.j2meloader.config.ProfilesManager;
 import ru.playsoftware.j2meloader.config.ShaderInfo;
 import ru.playsoftware.j2meloader.util.FileUtils;
+import ru.playsoftware.j2meloader.util.MidletStateStore;
 
 /**
- * JAR 全局设置（按键机版）。
+ * JAR 设置（按键机版）—— 同时承载「全局设置」与「单个 JAR 应用设置」两种形态。
+ * <p>
+ * 两种形态的界面结构完全一致，差别只在「改哪份配置」：
+ * <ul>
+ *   <li><b>全局</b>：目标目录 = {@code templates/nokia_global}（{@link KeydroidxGlobalProfile#PROFILE_NAME}），
+ *       标题「JAR 全局设置」，由百宝箱「JAR 全局设置」入口打开；</li>
+ *   <li><b>单个 JAR</b>：目标目录 = {@code configs/<jar 目录名>}，标题为应用名，
+ *       由百宝箱某应用的「选项 → 设置」打开（{@link #openForApp}）。</li>
+ * </ul>
+ * 因此本类内部只用 {@link #configDir} 区分目标，其余行/页逻辑共用一套。
  * <p>
  * 按设计原型 {@code prototypes/jar-global-settings-v2-full.html} 实现，本 Activity 内部
  * 维护「页面栈」：主列表 → 分组二级页 →（后续）三级子页，返回键逐级回退。
- * 与旧版 {@code ConfigActivity}（触屏表单）并存，便于逐项对比；旧界面与入口保留。
- * <p>
- * 当前进度：主列表（4 分组）+「屏幕与显示」二级页（全部 15 行、图形模式联动、
- * 开关/数值即时写回 profile、单选弹窗）。「屏幕尺寸」子页与「背景颜色」色板、
- * 数字全屏编辑为后续步骤。
+ * 与旧版 {@code ConfigActivity}（触屏表单）并存：主列表末行「原版设置界面」可进入旧界面，
+ * 两者读写同一份 config.json。
  * <p>
  * 主题与桌面同源：{@link KeydroidxTheme#createBackgroundDrawable} 渐变 + 壁纸层、
  * {@link KeydroidxTheme#createSoftKeyDrawable} 底栏、{@link StatusBarController} 顶栏。
@@ -79,6 +87,18 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		implements KeydroidxPageHost {
 
 	private static final String TAG = "JarGlobalSettings";
+
+	/** 目标形态：全局设置（{@code templates/nokia_global}）。 */
+	private static final int MODE_GLOBAL = 0;
+	/** 目标形态：单个 JAR 应用设置（{@code configs/<jar 目录名>}）。 */
+	private static final int MODE_APP = 1;
+
+	/** 单应用形态标记（true = 编辑某个 JAR 的配置，缺省 = 全局配置）。 */
+	private static final String EXTRA_MODE_APP = "jar_settings_app_mode";
+	/** 单应用形态：应用名。 */
+	private static final String EXTRA_APP_TITLE = "jar_settings_app_title";
+	/** 单应用形态：应用转换后目录的绝对路径（用于推算 configs/data 目录）。 */
+	private static final String EXTRA_APP_DIR = "jar_settings_app_dir";
 
 	/** 主列表分组（与行序一一对应）。 */
 	private static final String[] GROUP_TITLES = {"屏幕与显示", "字体", "按键与输入", "系统属性"};
@@ -130,6 +150,14 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 	/** 全局 profile（修改即时作用于内存；退出/切后台时 onPause 统一落盘，与旧界面一致）。 */
 	private ProfileModel params;
 	private File configDir;
+
+	// ---- 目标形态（全局 / 单个 JAR） ----
+	/** {@link #MODE_GLOBAL} 或 {@link #MODE_APP}。 */
+	private int targetMode = MODE_GLOBAL;
+	/** 单个 JAR 形态：应用名（页面标题）；全局形态为 null。 */
+	private String appTitle;
+	/** 单个 JAR 形态：应用数据目录（configs 同级 data 目录），用于「清除数据」。 */
+	private File appDataDir;
 
 	private ScrollView listScroll;
 	private final List<RowViews> rowViews = new ArrayList<>();
@@ -284,6 +312,77 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 	}
 
 	// ============================
+	// 入口（全局 / 单个 JAR）
+	// ============================
+
+	/**
+	 * 打开某个 JAR 应用的设置（按键机版）。
+	 *
+	 * @param name 应用名（页面标题与各摘要行使用）
+	 * @param path 应用的 {@code pathExt}（转换后目录，形如 {@code .../converted/<name>/<dex>}），
+	 *             与 {@link Config#startApp} 一致：configDir = 上级的上级 + {@code /configs/<目录名>}
+	 */
+	public static void openForApp(Context context, String name, String path) {
+		File appDir = path == null ? null : new File(path);
+		File parent = appDir == null ? null : appDir.getParentFile();
+		File workDir = parent == null ? null : parent.getParentFile();
+		if (appDir == null || workDir == null) {
+			KeydroidxLog.w(TAG, "openForApp: 无法定位工作目录, name=" + name + " path=" + path);
+			Toast.makeText(context, "无法定位该应用的配置目录", Toast.LENGTH_SHORT).show();
+			return;
+		}
+		Intent intent = new Intent(context, KeydroidxJarGlobalSettingsActivity.class);
+		intent.putExtra(EXTRA_MODE_APP, true);
+		intent.putExtra(EXTRA_APP_TITLE, name);
+		intent.putExtra(EXTRA_APP_DIR, appDir.getAbsolutePath());
+		context.startActivity(intent);
+	}
+
+	/** 解析 Intent 里的目标形态与目录（缺省即全局设置）。 */
+	private void resolveTarget() {
+		Intent intent = getIntent();
+		if (intent != null && intent.getBooleanExtra(EXTRA_MODE_APP, false)) {
+			targetMode = MODE_APP;
+			appTitle = intent.getStringExtra(EXTRA_APP_TITLE);
+			String appPath = intent.getStringExtra(EXTRA_APP_DIR);
+			if (appPath != null) {
+				File appDir = new File(appPath);
+				File converted = appDir.getParentFile();
+				File workDir = converted == null ? null : converted.getParentFile();
+				if (workDir != null) {
+					configDir = new File(workDir + Config.MIDLET_CONFIGS_DIR + appDir.getName());
+					appDataDir = new File(workDir + Config.MIDLET_DATA_DIR + appDir.getName());
+				}
+			}
+			if (configDir == null) {
+				KeydroidxLog.w(TAG, "resolveTarget: 单应用形态目录解析失败，退回全局");
+				targetMode = MODE_GLOBAL;
+				appTitle = null;
+			}
+		}
+		if (targetMode == MODE_GLOBAL) {
+			configDir = new File(Config.getProfilesDir(), KeydroidxGlobalProfile.PROFILE_NAME);
+		}
+		if (configDir != null) {
+			//noinspection ResultOfMethodCallIgnored
+			configDir.mkdirs();
+		}
+	}
+
+	/** 是否为单个 JAR 应用形态。 */
+	private boolean isAppMode() {
+		return targetMode == MODE_APP;
+	}
+
+	/** 页面/底栏标题：全局为「JAR 全局设置」，单应用为应用名。 */
+	private String rootTitle() {
+		if (isAppMode()) {
+			return appTitle == null ? "应用设置" : appTitle;
+		}
+		return "JAR 全局设置";
+	}
+
+	// ============================
 	// 生命周期
 	// ============================
 
@@ -296,6 +395,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		applyCurrentTheme();
 		setupKeydroidxUi();
 
+		resolveTarget();
 		keyBinding = new KeydroidxKeyBinding(this);
 		statusBarController = new StatusBarController(this);
 		listScroll = findViewById(R.id.jarSettingsScroll);
@@ -304,7 +404,8 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		bindBottomBarTouch();
 		currentPage = buildRootPage();
 		renderPage(currentPage, 0);
-		KeydroidxLog.i(TAG, "按键机版 JAR 全局设置已打开");
+		KeydroidxLog.i(TAG, "按键机版 JAR 设置已打开：" + rootTitle()
+				+ (configDir == null ? "（configDir 为空）" : " dir=" + configDir.getAbsolutePath()));
 	}
 
 	@Override
@@ -417,14 +518,34 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 	}
 
 	// ============================
-	// 全局 profile 读写
+	// 目标 profile 读写（全局 / 单个 JAR 共用）
 	// ============================
 
 	private void loadParams() {
 		try {
-			KeydroidxGlobalProfile.ensureGlobalProfile(this);
-			configDir = new File(Config.getProfilesDir(), KeydroidxGlobalProfile.PROFILE_NAME);
+			if (!isAppMode()) {
+				// 全局形态：先确保全局 profile 存在（不存在则创建并注入桌面按键绑定）
+				KeydroidxGlobalProfile.ensureGlobalProfile(this);
+			}
+			if (configDir == null) {
+				KeydroidxLog.w(TAG, "loadParams: configDir 为空，无法读取配置");
+				return;
+			}
 			params = ProfilesManager.loadConfig(configDir);
+			if (params == null && isAppMode()) {
+				// 对齐旧界面 ConfigActivity.loadConfig()：单应用配置缺失时先套用默认 profile
+				// （默认即 nokia_global，因此同时带回屏幕配置与按键布局），再读一次
+				String defProfile = PreferenceManager.getDefaultSharedPreferences(this)
+						.getString(Constants.PREF_DEFAULT_PROFILE, null);
+				if (defProfile != null) {
+					File defDir = new File(Config.getProfilesDir(), defProfile);
+					if (defDir.exists()) {
+						FileUtils.copyFiles(defDir, configDir, null);
+						params = ProfilesManager.loadConfig(configDir);
+						KeydroidxLog.i(TAG, "单应用配置缺失，已套用默认 profile '" + defProfile + "'");
+					}
+				}
+			}
 			if (params == null) {
 				// 对齐旧界面 loadConfig()：配置缺失时新建空配置，保证界面可用
 				params = new ProfileModel(configDir);
@@ -434,8 +555,9 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 				aspectRatio = params.screenHeight / (float) params.screenWidth;
 			}
 		} catch (Exception e) {
-			KeydroidxLog.e(TAG, "读取全局 profile 失败: " + e.getMessage(), e);
-			Toast.makeText(this, "读取全局配置失败", Toast.LENGTH_SHORT).show();
+			KeydroidxLog.e(TAG, "读取配置失败: " + e.getMessage(), e);
+			Toast.makeText(this, isAppMode() ? "读取应用配置失败" : "读取全局配置失败",
+					Toast.LENGTH_SHORT).show();
 		}
 	}
 
@@ -447,7 +569,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		try {
 			ProfilesManager.saveConfig(params);
 		} catch (Exception e) {
-			KeydroidxLog.e(TAG, "保存全局配置失败: " + e.getMessage(), e);
+			KeydroidxLog.e(TAG, "保存配置失败: " + e.getMessage(), e);
 		}
 	}
 
@@ -492,7 +614,7 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		rows.add(restore);
 
 		Row resetLayout = Row.nav(KeydroidxIcons.ICON_REFRESH, "重置按键布局",
-				() -> "删除当前 profile 的按键布局", this::confirmResetKeyLayout);
+				() -> "删除当前配置的按键布局", this::confirmResetKeyLayout);
 		resetLayout.minHeightDp = 36;
 		resetLayout.showArrow = false;
 		rows.add(resetLayout);
@@ -517,29 +639,83 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		save.minHeightDp = 36;
 		rows.add(save);
 
-		// 9. 原版设置界面：按键机版尚未覆盖全部选项（如「系统属性」子页），
-		//    保留一个通往旧版 ConfigActivity 全局配置编辑器的入口作为兜底。
+		// 单应用形态专属：启动该 JAR / 清除其存档数据（旧界面右上角菜单里的两项）
+		if (isAppMode()) {
+			Row start = Row.nav(KeydroidxIcons.ICON_PLAY, "启动应用",
+					() -> "保存设置并运行该 JAR", this::launchCurrentApp);
+			start.minHeightDp = 36;
+			start.showArrow = false;
+			rows.add(start);
+
+			Row clearData = Row.nav(KeydroidxIcons.ICON_DELETE, "清除数据",
+					() -> "删除该 JAR 的存档与数据", this::confirmClearAppData);
+			clearData.minHeightDp = 36;
+			clearData.showArrow = false;
+			rows.add(clearData);
+		}
+
+		// 末行. 原版设置界面：按键机版尚未覆盖全部选项（如「系统属性」子页），
+		//    保留一个通往旧版 ConfigActivity 编辑器的入口作为兜底。
 		Row legacy = Row.nav(KeydroidxIcons.ICON_ADVANCED, "原版设置界面",
 				() -> "J2ME-Loader 原生界面（含全部选项）", this::openLegacySettings);
 		legacy.minHeightDp = 36;
 		rows.add(legacy);
 
-		return new Page("JAR 全局设置", rows, this::buildRootPage);
+		return new Page(rootTitle(), rows, this::buildRootPage);
 	}
 
 	/**
-	 * 打开原版（旧版 J2ME-Loader 触屏表单）全局设置界面。
-	 * <p>本 Activity 与旧界面共享同一份全局 profile（{@link KeydroidxGlobalProfile#PROFILE_NAME}），
-	 * 进入前先落盘，避免新界面里刚改的值被旧界面读盘覆盖；
-	 * 返回时 {@link #onResume()} 会重新读盘并重建当前页，旧界面里的修改同样能带回来。
+	 * 打开原版（旧版 J2ME-Loader 触屏表单）设置界面。
+	 * <p>本 Activity 与旧界面共享同一份 config.json，进入前先落盘，避免新界面里刚改的值
+	 * 被旧界面读盘覆盖；返回时 {@link #onResume()} 会重新读盘并重建当前页，
+	 * 旧界面里的修改同样能带回来。
 	 */
 	private void openLegacySettings() {
-		KeydroidxLog.i(TAG, "打开原版设置界面");
+		KeydroidxLog.i(TAG, "打开原版设置界面（" + rootTitle() + "）");
 		persist();
+		if (isAppMode()) {
+			// 单应用：与百宝箱「选项 → 设置」同一条路径（Config.startApp(..., true)）
+			Config.startApp(this, appTitle, getIntent().getStringExtra(EXTRA_APP_DIR), true);
+			return;
+		}
 		KeydroidxGlobalProfile.openGlobalSettings(this);
 	}
 
-	/** 主列表摘要：读取全局 profile 当前值；失败时回退占位文案。 */
+	/** 单应用形态「启动应用」：先落盘，再按常规路径启动该 JAR（会走挂机判定）。 */
+	private void launchCurrentApp() {
+		persist();
+		final String appPath = getIntent().getStringExtra(EXTRA_APP_DIR);
+		KeydroidxLog.i(TAG, "从设置页启动应用: " + appTitle);
+		// 有别的 JAR 在挂机时，启动入口会先弹确认弹窗——此时不能 finish，
+		// 否则弹窗挂在正在结束的 Activity 上，用户会看不到。
+		MidletStateStore.RunningInfo running =
+				MidletStateStore.getRunning(getApplicationContext());
+		boolean needConfirm = running != null && !running.appPath.equals(appPath);
+		KeydroidxJarLauncher.launch(this, appTitle, appPath);
+		if (!needConfirm) {
+			finish();
+		}
+	}
+
+	/** 单应用形态「清除数据」：二次确认后清空 data 目录（同旧界面 showClearDataDialog）。 */
+	private void confirmClearAppData() {
+		List<KeydroidxOptionsDialog.OptionItem> items = new ArrayList<>();
+		items.add(new KeydroidxOptionsDialog.OptionItem(0, "确定", true, false, () -> {
+			if (appDataDir == null) {
+				toast("无法定位数据目录");
+				return;
+			}
+			FileUtils.clearDirectory(appDataDir);
+			KeydroidxLog.i(TAG, "已清除数据: " + appDataDir.getAbsolutePath());
+			toast("已清除数据");
+		}));
+		items.add(new KeydroidxOptionsDialog.OptionItem(0, "取消", true, false, () -> {
+		}));
+		KeydroidxOptionsDialog.show(getSupportFragmentManager(),
+				"清除数据\n将删除该应用的全部存档，确定？", items);
+	}
+
+	/** 主列表摘要：读取当前 profile 的值；失败时回退占位文案。 */
 	private String[] summarize() {
 		String[] subs = new String[GROUP_TITLES.length];
 		System.arraycopy(GROUP_SUBTITLES_FALLBACK, 0, subs, 0, subs.length);
@@ -845,7 +1021,8 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 		}
 		Intent intent = new Intent(Constants.ACTION_EDIT_PROFILE, Uri.parse(configDir.getPath()),
 				this, KeyMapperActivity.class);
-		intent.putExtra(KeydroidxGlobalProfile.EXTRA_GLOBAL_PROFILE, true);
+		// 只有全局形态才带全局标记（单应用形态按普通 profile 处理，否则会误用桌面绑定做基线）
+		intent.putExtra(KeydroidxGlobalProfile.EXTRA_GLOBAL_PROFILE, !isAppMode());
 		startActivity(intent);
 	}
 
