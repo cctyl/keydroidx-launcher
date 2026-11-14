@@ -43,9 +43,12 @@ import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -60,6 +63,7 @@ import javax.microedition.m3g.Graphics3D;
 import javax.microedition.midlet.MIDlet;
 import javax.microedition.util.ContextHolder;
 
+import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import io.reactivex.SingleObserver;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.schedulers.Schedulers;
@@ -71,6 +75,7 @@ import ru.playsoftware.j2meloader.config.ProfileModel;
 import ru.playsoftware.j2meloader.config.ProfilesManager;
 import ru.playsoftware.j2meloader.config.ShaderInfo;
 import ru.playsoftware.j2meloader.util.Constants;
+import ru.playsoftware.j2meloader.util.DexNames;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import ru.playsoftware.j2meloader.util.IOUtils;
 import ru.woesss.j2me.jar.Descriptor;
@@ -175,7 +180,10 @@ public class MicroLoader {
 	MIDlet loadMIDlet(String mainClass) throws ClassNotFoundException, InstantiationException,
 			IllegalAccessException, NoSuchMethodException, InvocationTargetException, IOException {
 		if (BuildConfig.FULL_EMULATOR) {
-			File dexSource = new File(appDir, Config.MIDLET_DEX_FILE);
+			File[] dexFiles = collectDexFiles(appDir);
+			if (dexFiles.length == 0) {
+				throw new IOException("Dex file not found: " + new File(appDir, Config.MIDLET_DEX_FILE));
+			}
 			File codeCacheDir = ContextCompat.getCodeCacheDir(context);
 			File dexOptDir = new File(codeCacheDir, Config.DEX_OPT_CACHE_DIR);
 			if (dexOptDir.exists()) {
@@ -183,17 +191,29 @@ public class MicroLoader {
 			} else if (!dexOptDir.mkdir()) {
 				throw new IOException("Can't create directory: [" + dexOptDir + ']');
 			}
-			if (SDK_INT >= UPSIDE_DOWN_CAKE) {
-				File dexCache = new File(dexOptDir, appDirName);
-				FilesKt.copyTo(dexSource, dexCache, true, ConstantsKt.DEFAULT_BUFFER_SIZE);
-				if (!dexCache.setReadOnly()) {
-					throw new IOException("Can't set readOnly flag for dex cache file");
+			StringBuilder dexPath = new StringBuilder();
+			for (int i = 0; i < dexFiles.length; i++) {
+				File dexFile = dexFiles[i];
+				if (SDK_INT >= UPSIDE_DOWN_CAKE) {
+					// Android 14+ 要求 dex 位于只读文件：逐个拷贝，缓存名带批次序号避免互相覆盖
+					int index = DexNames.indexOf(dexFile.getName());
+					String cacheName = index <= 1 ? appDirName : appDirName + '_' + index;
+					File dexCache = new File(dexOptDir, cacheName);
+					FilesKt.copyTo(dexFile, dexCache, true, ConstantsKt.DEFAULT_BUFFER_SIZE);
+					if (!dexCache.setReadOnly()) {
+						throw new IOException("Can't set readOnly flag for dex cache file");
+					}
+					dexFile = dexCache;
 				}
-				dexSource = dexCache;
+				if (dexPath.length() > 0) {
+					dexPath.append(File.pathSeparator);
+				}
+				dexPath.append(dexFile.getAbsolutePath());
 			}
-			ClassLoader loader = new AppClassLoader(dexSource.getAbsolutePath(),
+			ClassLoader loader = new AppClassLoader(dexPath.toString(),
 					dexOptDir.getAbsolutePath(), context.getClassLoader(), appDir);
-			Log.i(TAG, "loadMIDletList main: " + mainClass + " from dex:" + dexSource.getPath());
+			KeydroidxLog.i(TAG, "loadMIDlet main: " + mainClass + " dexCount:" + dexFiles.length
+					+ " from dex:" + dexPath);
 			//noinspection unchecked
 			Class<MIDlet> clazz = (Class<MIDlet>) loader.loadClass(mainClass);
 			Constructor<MIDlet> init = clazz.getDeclaredConstructor();
@@ -207,6 +227,26 @@ public class MicroLoader {
 			init.setAccessible(true);
 			return init.newInstance();
 		}
+	}
+
+	/**
+	 * 收集应用目录下全部 dex 产物（converted.dex、converted2.dex……），按批次序号升序排列。
+	 * 单 dex 应用得到长度 1 的数组，与改造前行为一致；顺序决定重名类的优先命中（主 dex 在前）。
+	 */
+	private static File[] collectDexFiles(File appDir) {
+		File[] files = appDir.listFiles();
+		if (files == null) {
+			return new File[0];
+		}
+		List<File> dexFiles = new ArrayList<>();
+		for (File file : files) {
+			if (file.isFile() && DexNames.indexOf(file.getName()) > 0) {
+				dexFiles.add(file);
+			}
+		}
+		Collections.sort(dexFiles, (a, b) ->
+				DexNames.indexOf(a.getName()) - DexNames.indexOf(b.getName()));
+		return dexFiles.toArray(new File[0]);
 	}
 
 	private void setProperties() {

@@ -20,6 +20,8 @@ import android.app.Application;
 import android.net.Uri;
 
 import com.android.dx.command.dexer.Main;
+import com.android.dx.rop.cst.CstType;
+import com.android.dx.rop.type.Type;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.io.inputstream.ZipInputStream;
@@ -38,6 +40,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.jar.JarFile;
@@ -48,6 +51,7 @@ import ru.playsoftware.j2meloader.applist.AppItem;
 import ru.playsoftware.j2meloader.appsdb.AppRepository;
 import ru.playsoftware.j2meloader.config.Config;
 import ru.playsoftware.j2meloader.util.ConverterException;
+import ru.playsoftware.j2meloader.util.DexNames;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import ru.playsoftware.j2meloader.util.ZipUtils;
 import ru.woesss.j2me.jar.Descriptor;
@@ -55,6 +59,10 @@ import ru.woesss.j2me.jar.Descriptor;
 public class AppInstaller {
 	/** 日志来源标识：类简名，长度须 ≤23 字符（AGENTS.md 统一日志规范，禁止 getSimpleName 取 tag）。 */
 	private static final String TAG = "AppInstaller";
+	/** 分批转换的工作目录名（位于安装缓存目录下，转换结束即删，不会随 tmpDir 搬进应用目录）。 */
+	private static final String DEX_WORK_DIR_NAME = "dex-work";
+	/** 批次目录名前缀：workDir/batch1、workDir/batch2…… */
+	private static final String BATCH_DIR_PREFIX = "batch";
 	static final int STATUS_OLDEST = -1;
 	static final int STATUS_EQUAL = 0;
 	static final int STATUS_NEWEST = 1;
@@ -320,9 +328,9 @@ public class AppInstaller {
 			}
 		}
 		try {
-			Main.main(new String[]{"--no-optimize", "--core-library",
-					"--output=" + tmpDir + Config.MIDLET_DEX_FILE,
-					srcJar.getAbsolutePath()});
+			convertDex();
+		} catch (ConverterException e) {
+			throw e;
 		} catch (Throwable e) {
 			throw new ConverterException("Dexing error", e);
 		}
@@ -381,6 +389,176 @@ public class AppInstaller {
 		clearCache();
 		deleteTemp();
 		emitter.onSuccess(STATUS_SUCCESS);
+	}
+
+	/**
+	 * 把 JAR 内全部 .class 转成 dex，产物写进 tmpDir：
+	 * 先逐条目流式解压到缓存目录下的批次子目录（不整包读入内存），再按累计体积分批、
+	 * 每批独立调用一次 dx。dx 的内存峰值只与单批大小相关，因此 1MB 级 JAR 也不会把堆撑爆。
+	 * <p>
+	 * 只有一批时产物仍是单个 converted.dex（与改造前完全一致）；多批时依次为
+	 * converted.dex、converted2.dex、converted3.dex……，主 dex 恒为 converted.dex。
+	 */
+	private void convertDex() throws ConverterException {
+		File workDir = new File(cacheDir, DEX_WORK_DIR_NAME);
+		// 上一次失败可能留下解压残留：先清掉，避免与新一批混在一起
+		FileUtils.deleteDirectory(workDir);
+		if (!workDir.mkdirs() && !workDir.isDirectory()) {
+			throw new ConverterException("Can't create directory: '" + workDir + "'");
+		}
+		deleteStaleDexOutputs();
+		try {
+			File[] batches = extractClassBatches(workDir);
+			KeydroidxLog.d(TAG, "dx 分批转换开始：JAR=" + srcJar.getName() + "，共 " + batches.length
+					+ " 批，单批上限 " + Config.DEX_BATCH_MAX_BYTES + " 字节");
+			for (int i = 0; i < batches.length; i++) {
+				int index = i + 1;
+				File output = new File(tmpDir, DexNames.fileName(index));
+				long batchSize = sizeOfDirectory(batches[i]);
+				try {
+					Main.main(new String[]{"--no-optimize", "--core-library",
+							"--output=" + output.getAbsolutePath(),
+							batches[i].getAbsolutePath()});
+				} catch (Throwable e) {
+					throw new ConverterException("Dexing error (batch " + index + "/"
+							+ batches.length + ")", e);
+				}
+				KeydroidxLog.d(TAG, "第 " + index + "/" + batches.length + " 批转换完成：输入 "
+						+ batchSize + " 字节 -> " + output.getName() + "（" + output.length() + " 字节）");
+				// 本批已落盘：删掉本批 class 文件并清空 dx 的静态驻留表，让下一批从干净的堆开始
+				FileUtils.deleteDirectory(batches[i]);
+				System.gc();
+				Type.clearInternTable();
+				CstType.clearInternTable();
+			}
+		} finally {
+			FileUtils.deleteDirectory(workDir);
+		}
+	}
+
+	/**
+	 * 解压 JAR 内全部 .class 并按体积分批。
+	 *
+	 * <p>按 zip 条目顺序逐个流式解压到 {@code workDir/batchN/}（保持包路径），累计到
+	 * {@link Config#DEX_BATCH_MAX_BYTES} 就换下一个批次目录；单个 class 超过阈值时它自己独占一批
+	 * （文件不可切分）。这样每批能单独喂给 dx，dx 的内存峰值只与单批体积相关，与 JAR 总量解耦。
+	 *
+	 * @return 按批次顺序排列的批次目录（至少一个）
+	 */
+	private File[] extractClassBatches(File workDir) throws ConverterException {
+		List<File> batches = new ArrayList<>();
+		File batchDir = null;
+		long batchBytes = 0;
+		int classCount = 0;
+		int batchClasses = 0;
+		ZipFile zip = new ZipFile(srcJar);
+		try {
+			for (FileHeader header : zip.getFileHeaders()) {
+				if (header.isDirectory()) {
+					continue;
+				}
+				String entryName = header.getFileName();
+				if (entryName == null || !entryName.endsWith(".class")) {
+					continue;
+				}
+				String relativePath = toSafeRelativePath(entryName);
+				if (relativePath == null) {
+					KeydroidxLog.w(TAG, "跳过可疑的 JAR 条目: " + entryName);
+					continue;
+				}
+				long size = header.getUncompressedSize();
+				if (size < 0) {
+					size = 0;
+				}
+				// 本批装不下这个文件了：先收尾本批（保留已写入的 class），下一个文件开新批
+				if (batchDir != null && batchBytes > 0
+						&& batchBytes + size > Config.DEX_BATCH_MAX_BYTES) {
+					KeydroidxLog.d(TAG, "第 " + batches.size() + " 批打包完成：" + batchClasses
+							+ " 个 class，" + batchBytes + " 字节");
+					batchDir = null;
+				}
+				if (batchDir == null) {
+					batchDir = new File(workDir, BATCH_DIR_PREFIX + (batches.size() + 1));
+					if (!batchDir.mkdirs() && !batchDir.isDirectory()) {
+						throw new ConverterException("Can't create directory: '" + batchDir + "'");
+					}
+					batches.add(batchDir);
+					batchBytes = 0;
+					batchClasses = 0;
+				}
+				File output = new File(batchDir, relativePath);
+				extractEntry(zip, header, output);
+				batchBytes += output.length();
+				batchClasses++;
+				classCount++;
+			}
+		} catch (IOException e) {
+			throw new ConverterException("Can't extract classes from jar", e);
+		}
+		if (classCount == 0) {
+			throw new ConverterException("JAR 内没有任何 .class 文件: " + srcJar);
+		}
+		KeydroidxLog.d(TAG, "第 " + batches.size() + " 批打包完成：" + batchClasses
+				+ " 个 class，" + batchBytes + " 字节（累计" + classCount + " 个 class）");
+		return batches.toArray(new File[0]);
+	}
+
+	/** 把 JAR 内单个条目流式拷贝成文件（8KB 缓冲，不整包读入内存）。 */
+	private static void extractEntry(ZipFile zip, FileHeader header, File output) throws IOException {
+		File parent = output.getParentFile();
+		if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+			throw new IOException("Can't create directory: '" + parent + "'");
+		}
+		try (InputStream input = zip.getInputStream(header);
+			 OutputStream out = new FileOutputStream(output)) {
+			byte[] buffer = new byte[8192];
+			int length;
+			while ((length = input.read(buffer)) != -1) {
+				out.write(buffer, 0, length);
+			}
+		}
+	}
+
+	/** 归一化 JAR 条目名并拒绝越界路径，防止带 ../ 的条目写到工作目录之外。 */
+	private static String toSafeRelativePath(String entryName) {
+		String path = entryName.replace('\\', '/');
+		while (path.startsWith("/")) {
+			path = path.substring(1);
+		}
+		if (path.isEmpty() || path.equals("..") || path.startsWith("../") || path.contains("/../")) {
+			return null;
+		}
+		return path;
+	}
+
+	/**
+	 * 清掉 tmpDir 里上一次（失败/中断的）安装遗留的 converted*.dex，
+	 * 否则旧的多批产物会被一起 rename 进应用目录，形成多余的 dex。
+	 */
+	private void deleteStaleDexOutputs() {
+		File[] files = tmpDir.listFiles();
+		if (files == null) {
+			return;
+		}
+		for (File file : files) {
+			if (DexNames.indexOf(file.getName()) > 0) {
+				if (!file.delete()) {
+					KeydroidxLog.w(TAG, "删除残留 dex 失败: " + file);
+				}
+			}
+		}
+	}
+
+	private static long sizeOfDirectory(File dir) {
+		long total = 0;
+		File[] files = dir.listFiles();
+		if (files == null) {
+			return 0;
+		}
+		for (File file : files) {
+			total += file.isDirectory() ? sizeOfDirectory(file) : file.length();
+		}
+		return total;
 	}
 
 	private Descriptor loadManifest(File jar) throws IOException {

@@ -11,6 +11,12 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // jitpack 仅对它托管的 GitHub 依赖生效：腾讯/阿里镜像里有 com.github.* 的 pom 却缺 aar
+        // （如 com.github.billthefarmer:mididriver:v1.21），若排在镜像之后会解析到"有 pom 无产物"而失败。
+        maven {
+            url "https://jitpack.io"
+            content { includeGroupByRegex "com\\.github\\..*" }
+        }
         maven { url = "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/" }
         maven { url = "https://maven.aliyun.com/repository/public/" }
         mavenLocal()
