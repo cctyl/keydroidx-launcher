@@ -39,6 +39,9 @@ KeydroidxDesktopActivity， 就是按下HOME返回的界面，这里展示一些
 本应用主要提供按键操作，但是每个手机的实际按键是不确定的，你不知道用户映射了什么键，u偶一不要通过 `adb shell wm size; adb shell input keyevent 82` 这种方式来发送按键。
 测试时，能触碰优先触屏操作。
 
+## 日志要积极打
+符合规范的打日志，非常有助于排查bug。
+
 ## 设计文档索引（改某个子系统前先读对应文档）
 
 `docs/` 目录下有文档
@@ -55,7 +58,7 @@ KeydroidxDesktopActivity， 就是按下HOME返回的界面，这里展示一些
 
 调试方面，使用adb截图理解，再使用adb 模拟点击来操作。常用调试命令（多设备一律加 `-s <serial>` 指定目标，避免误装到别的设备）：
 
-# 直接启动原键桌面（跳过 HOME）
+### 直接启动原键桌面（跳过 HOME）
 adb shell am start -n io.github.cctyl.nokia.debug/ru.playsoftware.j2meloader.nokia.KeydroidxDesktopActivity
 
 
