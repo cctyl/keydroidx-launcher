@@ -37,16 +37,24 @@ import ru.playsoftware.j2meloader.nokia.KeydroidxKeyBinding;
 
 import static ru.playsoftware.j2meloader.util.Constants.*;
 
+import ru.playsoftware.j2meloader.util.DexNames;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 public class Config {
 	public static final String DEX_OPT_CACHE_DIR = "dex_opt";
+	/**
+	 * 安装期 dx 单批输入的 class 累计体积上限（字节）。
+	 * dx 是全量进内存模型，峰值内存与输入总量线性相关；按此阈值把 JAR 拆成多批、每批独立一次 dx，
+	 * 峰值就只取决于单批大小。低内存设备（4.4，堆 64MB 级）若仍 OOM，只需调小本常量。
+	 */
+	public static final int DEX_BATCH_MAX_BYTES = 256 * 1024;
 	public static final String FS_DIR = "/fs/";
 	public static final String MIDLET_CONFIG_FILE = "/config.json";
 	public static final String MIDLET_CONFIGS_DIR = "/configs/";
 	public static final String MIDLET_DATA_DIR = "/data/";
-	public static final String MIDLET_DEX_FILE = "/converted.dex";
+	/** 主 dex（第 1 批产物）。多批时的命名规则见 DexNames。 */
+	public static final String MIDLET_DEX_FILE = "/" + DexNames.PRIMARY_FILE_NAME;
 	public static final String MIDLET_ICON_FILE = "/icon.png";
 	public static final String MIDLET_KEY_LAYOUT_FILE = "/VirtualKeyboardLayout";
 	public static final String MIDLET_MANIFEST_FILE = MIDLET_DEX_FILE + ".conf";

@@ -23,8 +23,8 @@ android {
         applicationId "io.github.cctyl.nokia"
         minSdk MIN_SDK
         targetSdk TARGET_SDK
-        versionCode 107
-        versionName "1.4.1"
+        versionCode 106
+        versionName "1.4.0"
         resValue 'string', 'app_name', 'KeydroidXLauncher'
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -163,8 +163,6 @@ android {
 
     buildFeatures {
         viewBinding true
-        // :convert 独立转换进程的 AIDL 接口（AGP 8 默认关闭 aidl，必须显式开启）
-        aidl true
     }
 }
 

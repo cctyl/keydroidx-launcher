@@ -20,6 +20,8 @@ import android.app.Application;
 import android.net.Uri;
 
 import com.android.dx.command.dexer.Main;
+import com.android.dx.rop.cst.CstType;
+import com.android.dx.rop.type.Type;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.io.inputstream.ZipInputStream;
@@ -38,6 +40,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.jar.JarFile;
@@ -48,6 +51,7 @@ import ru.playsoftware.j2meloader.applist.AppItem;
 import ru.playsoftware.j2meloader.appsdb.AppRepository;
 import ru.playsoftware.j2meloader.config.Config;
 import ru.playsoftware.j2meloader.util.ConverterException;
+import ru.playsoftware.j2meloader.util.DexNames;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import ru.playsoftware.j2meloader.util.ZipUtils;
 import ru.woesss.j2me.jar.Descriptor;
@@ -55,6 +59,10 @@ import ru.woesss.j2me.jar.Descriptor;
 public class AppInstaller {
 	/** 日志来源标识：类简名，长度须 ≤23 字符（AGENTS.md 统一日志规范，禁止 getSimpleName 取 tag）。 */
 	private static final String TAG = "AppInstaller";
+	/** 分批转换的工作目录名（位于安装缓存目录下，转换结束即删，不会随 tmpDir 搬进应用目录）。 */
+	private static final String DEX_WORK_DIR_NAME = "dex-work";
+	/** 批次目录名前缀：workDir/batch1、workDir/batch2…… */
+	private static final String BATCH_DIR_PREFIX = "batch";
 	static final int STATUS_OLDEST = -1;
 	static final int STATUS_EQUAL = 0;
 	static final int STATUS_NEWEST = 1;
@@ -289,29 +297,8 @@ public class AppInstaller {
 		throw new ConverterException("Can't download jad", exception);
 	}
 
-	/**
-	 * 上游遗留的完整安装路径：prepareInstall + 进程内 dx + finalizeInstall。
-	 * 仅供上游 {@link InstallerDialog} 使用；诺基亚弹窗 {@link KeydroidxInstallerDialog}
-	 * 走新路径：主进程 prepare → :convert 子进程纯 dx（见静态 {@link #convertDexOnly}）→ 主进程 finalize。
-	 */
+	/** Install app */
 	void install(SingleEmitter<Integer> emitter) throws ConverterException, IOException {
-		if (!prepareInstall(emitter)) {
-			return;
-		}
-		runDexInProcess();
-		finalizeInstall(emitter);
-	}
-
-	/**
-	 * 第一段：dx 之前的全部准备——存储门禁、cacheDir、tmpDir、JAR 下载与 JAD 校验。
-	 * 这些轻量步骤必须留在主进程执行（:convert 子进程无 DB、无网络上下文）；
-	 * 完成后 srcJar 与 dex 输出路径均为文件系统绝对路径，可安全传给转换进程
-	 * （content:// 等 URI 必须已由 {@link FileUtils#getFileForUri} 落盘为文件）。
-	 *
-	 * @return false 表示本次安装已提前结束：用户取消（emitter 未消费，由 dispose 语义收尾）
-	 *         或 JAR 与 JAD 不匹配（emitter 已回 {@link #STATUS_UNMATCHED}）。调用方直接返回。
-	 */
-	boolean prepareInstall(SingleEmitter<Integer> emitter) throws ConverterException, IOException {
 		// 前置校验：清单数据库不可用时绝不能开装——DEX 转换与文件拷贝是不可回滚的重活，
 		// 装完却登记不上，会导致「界面显示安装成功、百宝箱里却看不到应用」的假成功 + 磁盘残留。
 		if (appRepository == null || !appRepository.isReady()) {
@@ -326,7 +313,7 @@ public class AppInstaller {
 			// 用户已取消：进入 dex 转换这类不可中断的重活前放弃，
 			// 避免取消后仍跑满整个转换（中断产生的异常由全局 Rx 兜底消化）
 			KeydroidxLog.i(TAG, "install 已取消（emitter disposed），跳过");
-			return false;
+			return;
 		}
 		tmpDir = new File(targetDir.getParent(), ".tmp");
 		if (!tmpDir.isDirectory() && !tmpDir.mkdirs())
@@ -337,88 +324,16 @@ public class AppInstaller {
 			manifest = loadManifest(srcJar);
 			if (!manifest.equals(newDesc)) {
 				emitter.onSuccess(STATUS_UNMATCHED);
-				return false;
+				return;
 			}
 		}
-		return true;
-	}
-
-	/** 第二段：进程内 dx 转换（仅上游 InstallerDialog 遗留路径使用；新路径走 :convert 进程）。 */
-	private void runDexInProcess() throws ConverterException {
 		try {
-			Main.main(buildDexArgs(tmpDir + Config.MIDLET_DEX_FILE, srcJar.getAbsolutePath()));
+			convertDex();
+		} catch (ConverterException e) {
+			throw e;
 		} catch (Throwable e) {
 			throw new ConverterException("Dexing error", e);
 		}
-	}
-
-	/**
-	 * 纯 dx 转换：供 :convert 子进程（ConversionService）静态调用。
-	 * 与实例无关、不接触主进程任何状态（DB/UI/临时目录），因此声明为 public——
-	 * ConversionService 位于 ru.playsoftware.j2meloader.installer.convert 包，无法访问包私有成员。
-	 *
-	 * @param jarPath       源 JAR 绝对路径（必须已是文件系统路径，content:// 需主进程先落盘）
-	 * @param dexOutputPath 输出 dex 绝对路径（含文件名，如 .../.tmp/converted.dex）
-	 * @throws Throwable dx 的各类失败（OOM / 格式错误 / IO），由调用方分类为 RESULT_* 码
-	 */
-	public static void convertDexOnly(String jarPath, String dexOutputPath) throws Throwable {
-		Main.main(buildDexArgs(dexOutputPath, jarPath));
-	}
-
-	/**
-	 * 构造 dx 参数（两条路径共用，保证行为一致）。
-	 *
-	 * <p><b>低内存设备实测数据</b>（UNNO F3：412MB RAM / `dalvik.vm.heapsize=128m`）：
-	 * 只带 {@code --no-optimize --core-library} 时，500KB 的 UC 浏览器 JAR 在 155s 后
-	 * `GC_BEFORE_OOM` 失败；加上 {@code --positions=none --no-locals} 后同一 JAR
-	 * <b>138s 转换成功</b>（峰值 RSS 152MB → 137MB）。
-	 *
-	 * <p><b>真正的起作用者是 {@code --positions=none --no-locals}</b>：position 表按指令条数、
-	 * local 表按局部变量数生成，超大方法（本 JAR 最大 class 114KB）在 IR 阶段会随之膨胀出
-	 * 大量对象，是 128MB 堆被顶爆的主要成分。
-	 *
-	 * <p><b>分档策略（调试能力的取舍）</b>：省略调试信息会让 {@code :midlet} 进程崩溃上报的
-	 * 堆栈缺少行号，降低用户反馈的定位能力。因此只在「堆上限 ≤160MB」的低内存设备上省略；
-	 * 256m/512m 堆的设备保留 {@code --positions=lines}（dexlib 默认值，此处显式声明以固定意图）
-	 * 与 local 表，调试信息完整。
-	 *
-	 * <p><b>{@code --num-threads=1} 与分档无关，只是显式固定</b>：dexlib 的
-	 * {@code Main.Arguments.numThreads} 默认值本就是 1（`Main.java:968`，不是 CPU 核数），
-	 * 实测高内存设备（OnePlus 3 / 8 核 / 512MB 堆）转换时线程仅有
-	 * `pool-1-thread-1`（任务）、`pool-2-thread-1`（dx 翻译池）、`pool-3-thread-1`（落盘），
-	 * 不存在 thread-2/3/…。两档设备都传它，只为防止上游改默认值后行为回归。
-	 */
-	private static String[] buildDexArgs(String dexOutputPath, String jarPath) {
-		// Runtime.maxMemory() 即 Dalvik/ART 给本进程的堆上限（largeHeap 进程 = heapsize）
-		long maxMemory = Runtime.getRuntime().maxMemory();
-		boolean lowMemoryDevice = maxMemory <= LOW_MEMORY_HEAP_LIMIT;
-		if (lowMemoryDevice) {
-			KeydroidxLog.i(TAG, "dx 参数：低内存模式（堆上限 " + (maxMemory / (1024 * 1024))
-					+ "MB），省略 position/local 调试信息以压缩转换峰值");
-			return new String[]{"--no-optimize", "--core-library",
-					"--num-threads=1", "--positions=none", "--no-locals",
-					"--output=" + dexOutputPath, jarPath};
-		}
-		KeydroidxLog.i(TAG, "dx 参数：标准模式（堆上限 " + (maxMemory / (1024 * 1024))
-				+ "MB），保留 position/local 调试信息供崩溃栈定位");
-		return new String[]{"--no-optimize", "--core-library",
-				"--num-threads=1", "--positions=lines",
-				"--output=" + dexOutputPath, jarPath};
-	}
-
-	/**
-	 * 堆上限不超过该值（字节）视为低内存设备：省略 dex 调试信息以压缩 dx 内存峰值。
-	 * 128m 堆的机器落在此区间；256m/512m 堆的设备保留行号（调试能力优先）。
-	 */
-	private static final long LOW_MEMORY_HEAP_LIMIT = 160L * 1024 * 1024;
-
-	/** 输出 dex 的绝对路径（含文件名），供主进程在 bindService 前算好传给转换进程。 */
-	String getTmpDexOutputPath() {
-		return tmpDir == null ? null : tmpDir.getAbsolutePath() + Config.MIDLET_DEX_FILE;
-	}
-
-	/** 第三段：dx 成功后的全部落盘与登记逻辑（manifest 合并、图标解压、renameTo、DB 登记）。 */
-	void finalizeInstall(SingleEmitter<Integer> emitter) throws ConverterException, IOException {
 		if (manifest != null) {
 			manifest.merge(newDesc);
 			newDesc = manifest;
@@ -474,6 +389,176 @@ public class AppInstaller {
 		clearCache();
 		deleteTemp();
 		emitter.onSuccess(STATUS_SUCCESS);
+	}
+
+	/**
+	 * 把 JAR 内全部 .class 转成 dex，产物写进 tmpDir：
+	 * 先逐条目流式解压到缓存目录下的批次子目录（不整包读入内存），再按累计体积分批、
+	 * 每批独立调用一次 dx。dx 的内存峰值只与单批大小相关，因此 1MB 级 JAR 也不会把堆撑爆。
+	 * <p>
+	 * 只有一批时产物仍是单个 converted.dex（与改造前完全一致）；多批时依次为
+	 * converted.dex、converted2.dex、converted3.dex……，主 dex 恒为 converted.dex。
+	 */
+	private void convertDex() throws ConverterException {
+		File workDir = new File(cacheDir, DEX_WORK_DIR_NAME);
+		// 上一次失败可能留下解压残留：先清掉，避免与新一批混在一起
+		FileUtils.deleteDirectory(workDir);
+		if (!workDir.mkdirs() && !workDir.isDirectory()) {
+			throw new ConverterException("Can't create directory: '" + workDir + "'");
+		}
+		deleteStaleDexOutputs();
+		try {
+			File[] batches = extractClassBatches(workDir);
+			KeydroidxLog.d(TAG, "dx 分批转换开始：JAR=" + srcJar.getName() + "，共 " + batches.length
+					+ " 批，单批上限 " + Config.DEX_BATCH_MAX_BYTES + " 字节");
+			for (int i = 0; i < batches.length; i++) {
+				int index = i + 1;
+				File output = new File(tmpDir, DexNames.fileName(index));
+				long batchSize = sizeOfDirectory(batches[i]);
+				try {
+					Main.main(new String[]{"--no-optimize", "--core-library",
+							"--output=" + output.getAbsolutePath(),
+							batches[i].getAbsolutePath()});
+				} catch (Throwable e) {
+					throw new ConverterException("Dexing error (batch " + index + "/"
+							+ batches.length + ")", e);
+				}
+				KeydroidxLog.d(TAG, "第 " + index + "/" + batches.length + " 批转换完成：输入 "
+						+ batchSize + " 字节 -> " + output.getName() + "（" + output.length() + " 字节）");
+				// 本批已落盘：删掉本批 class 文件并清空 dx 的静态驻留表，让下一批从干净的堆开始
+				FileUtils.deleteDirectory(batches[i]);
+				System.gc();
+				Type.clearInternTable();
+				CstType.clearInternTable();
+			}
+		} finally {
+			FileUtils.deleteDirectory(workDir);
+		}
+	}
+
+	/**
+	 * 解压 JAR 内全部 .class 并按体积分批。
+	 *
+	 * <p>按 zip 条目顺序逐个流式解压到 {@code workDir/batchN/}（保持包路径），累计到
+	 * {@link Config#DEX_BATCH_MAX_BYTES} 就换下一个批次目录；单个 class 超过阈值时它自己独占一批
+	 * （文件不可切分）。这样每批能单独喂给 dx，dx 的内存峰值只与单批体积相关，与 JAR 总量解耦。
+	 *
+	 * @return 按批次顺序排列的批次目录（至少一个）
+	 */
+	private File[] extractClassBatches(File workDir) throws ConverterException {
+		List<File> batches = new ArrayList<>();
+		File batchDir = null;
+		long batchBytes = 0;
+		int classCount = 0;
+		int batchClasses = 0;
+		ZipFile zip = new ZipFile(srcJar);
+		try {
+			for (FileHeader header : zip.getFileHeaders()) {
+				if (header.isDirectory()) {
+					continue;
+				}
+				String entryName = header.getFileName();
+				if (entryName == null || !entryName.endsWith(".class")) {
+					continue;
+				}
+				String relativePath = toSafeRelativePath(entryName);
+				if (relativePath == null) {
+					KeydroidxLog.w(TAG, "跳过可疑的 JAR 条目: " + entryName);
+					continue;
+				}
+				long size = header.getUncompressedSize();
+				if (size < 0) {
+					size = 0;
+				}
+				// 本批装不下这个文件了：先收尾本批（保留已写入的 class），下一个文件开新批
+				if (batchDir != null && batchBytes > 0
+						&& batchBytes + size > Config.DEX_BATCH_MAX_BYTES) {
+					KeydroidxLog.d(TAG, "第 " + batches.size() + " 批打包完成：" + batchClasses
+							+ " 个 class，" + batchBytes + " 字节");
+					batchDir = null;
+				}
+				if (batchDir == null) {
+					batchDir = new File(workDir, BATCH_DIR_PREFIX + (batches.size() + 1));
+					if (!batchDir.mkdirs() && !batchDir.isDirectory()) {
+						throw new ConverterException("Can't create directory: '" + batchDir + "'");
+					}
+					batches.add(batchDir);
+					batchBytes = 0;
+					batchClasses = 0;
+				}
+				File output = new File(batchDir, relativePath);
+				extractEntry(zip, header, output);
+				batchBytes += output.length();
+				batchClasses++;
+				classCount++;
+			}
+		} catch (IOException e) {
+			throw new ConverterException("Can't extract classes from jar", e);
+		}
+		if (classCount == 0) {
+			throw new ConverterException("JAR 内没有任何 .class 文件: " + srcJar);
+		}
+		KeydroidxLog.d(TAG, "第 " + batches.size() + " 批打包完成：" + batchClasses
+				+ " 个 class，" + batchBytes + " 字节（累计" + classCount + " 个 class）");
+		return batches.toArray(new File[0]);
+	}
+
+	/** 把 JAR 内单个条目流式拷贝成文件（8KB 缓冲，不整包读入内存）。 */
+	private static void extractEntry(ZipFile zip, FileHeader header, File output) throws IOException {
+		File parent = output.getParentFile();
+		if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+			throw new IOException("Can't create directory: '" + parent + "'");
+		}
+		try (InputStream input = zip.getInputStream(header);
+			 OutputStream out = new FileOutputStream(output)) {
+			byte[] buffer = new byte[8192];
+			int length;
+			while ((length = input.read(buffer)) != -1) {
+				out.write(buffer, 0, length);
+			}
+		}
+	}
+
+	/** 归一化 JAR 条目名并拒绝越界路径，防止带 ../ 的条目写到工作目录之外。 */
+	private static String toSafeRelativePath(String entryName) {
+		String path = entryName.replace('\\', '/');
+		while (path.startsWith("/")) {
+			path = path.substring(1);
+		}
+		if (path.isEmpty() || path.equals("..") || path.startsWith("../") || path.contains("/../")) {
+			return null;
+		}
+		return path;
+	}
+
+	/**
+	 * 清掉 tmpDir 里上一次（失败/中断的）安装遗留的 converted*.dex，
+	 * 否则旧的多批产物会被一起 rename 进应用目录，形成多余的 dex。
+	 */
+	private void deleteStaleDexOutputs() {
+		File[] files = tmpDir.listFiles();
+		if (files == null) {
+			return;
+		}
+		for (File file : files) {
+			if (DexNames.indexOf(file.getName()) > 0) {
+				if (!file.delete()) {
+					KeydroidxLog.w(TAG, "删除残留 dex 失败: " + file);
+				}
+			}
+		}
+	}
+
+	private static long sizeOfDirectory(File dir) {
+		long total = 0;
+		File[] files = dir.listFiles();
+		if (files == null) {
+			return 0;
+		}
+		for (File file : files) {
+			total += file.isDirectory() ? sizeOfDirectory(file) : file.length();
+		}
+		return total;
 	}
 
 	private Descriptor loadManifest(File jar) throws IOException {

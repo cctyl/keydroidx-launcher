@@ -1,17 +1,9 @@
 package ru.woesss.j2me.installer;
 
 import android.app.Dialog;
-import android.content.ComponentName;
-import android.content.Context;
-import android.content.Intent;
-import android.content.ServiceConnection;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.IBinder;
-import android.os.Looper;
-import android.os.RemoteException;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -33,7 +25,6 @@ import io.github.cctyl.nokia.common.ui.KeydroidxFontManager;
 import io.github.cctyl.nokia.common.ui.KeydroidxTheme;
 import io.github.cctyl.nokia.common.ui.focus.KeydroidxDialogFocus;
 import io.reactivex.Single;
-import io.reactivex.SingleEmitter;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.disposables.CompositeDisposable;
 import io.reactivex.disposables.Disposable;
@@ -43,10 +34,6 @@ import ru.playsoftware.j2meloader.applist.AppItem;
 import ru.playsoftware.j2meloader.applist.AppListModel;
 import ru.playsoftware.j2meloader.appsdb.AppRepository;
 import ru.playsoftware.j2meloader.config.Config;
-import ru.playsoftware.j2meloader.installer.convert.ConversionResultCodes;
-import ru.playsoftware.j2meloader.installer.convert.ConversionService;
-import ru.playsoftware.j2meloader.installer.convert.IConversionCallback;
-import ru.playsoftware.j2meloader.installer.convert.IConversionService;
 import ru.playsoftware.j2meloader.nokia.KeydroidxDesktopActivity;
 import ru.playsoftware.j2meloader.nokia.KeydroidxKeyBinding;
 import ru.playsoftware.j2meloader.nokia.KeydroidxStorageGate;
@@ -61,14 +48,11 @@ import ru.woesss.j2me.jar.Descriptor;
  * 1. 覆盖安装的全部状态：全新安装、重新安装、更新、降级、JAR/JAD 不匹配、需要手动选 JAR、网络安装；
  *    不再回退到上游的 {@link InstallerDialog}（那是 Android AlertDialog 风格，与桌面不统一）；
  * 2. UI 完全复用诺基亚风格：蓝渐变标题栏、深色内容区、软键栏，按键走用户自定义映射（禁止写死 keyCode）；
- * 3. 本类只负责 UI 与状态编排；dx 转换段下沉到 :convert 独立进程（AIDL，
- *    见 docs/JAR安装独立转换进程方案设计.md）：主进程 prepareInstall →
- *    {@code ConversionService.convert} 纯 dx → 主进程 finalizeInstall。
- *    转换 OOM/崩溃被隔离在子进程内，桌面永不因安装闪退。
+ * 3. 不改动 AppInstaller 的安装逻辑，本类只负责 UI 与状态编排。
  *
  * 注意：本类必须置于 ru.woesss.j2me.installer 包内，因为 AppInstaller 的构造器、
- * loadInfo/prepareInstall/finalizeInstall/updateInfo/deleteTemp/clearCache 均为包私有，
- * 只有同包才能复用。
+ * loadInfo/install/updateInfo/deleteTemp/clearCache 均为包私有，只有同包才能复用，从而做到
+ * 零改动 AppInstaller 的前提下套上新的 UI 壳。
  */
 public class KeydroidxInstallerDialog extends DialogFragment {
 	private static final String TAG = "KeydroidxInstaller";
@@ -114,69 +98,6 @@ public class KeydroidxInstallerDialog extends DialogFragment {
 	private boolean aborted;
 
 	private KeydroidxKeyBinding keyBinding;
-
-	// —— :convert 独立转换进程（docs/JAR安装独立转换进程方案设计.md §4.4 / §11.4）——
-	/**
-	 * 转换总超时：低端机有 zram 兜底，dx 峰值被 swap 吸收时耗时会显著拉长
-	 * （实机测量：现状进程内跑 2.5 分钟才耗尽堆），故不取 2 分钟；
-	 * 5 分钟涵盖最慢机型，做成常量便于实测后调（评审 DP1）。
-	 */
-	private static final long CONVERT_TIMEOUT_MS = 5 * 60 * 1000L;
-	/** prepareInstall 成功的哨兵值（避开 AppInstaller.STATUS_* 的 0~5 取值）。 */
-	private static final int INSTALL_PREPARED = 100;
-
-	private final Handler mainHandler = new Handler(Looper.getMainLooper());
-	/** 转换总超时兜底：仅覆盖「服务一直连不上 / 连上后永远无回调」两种卡死场景。 */
-	private final Runnable convertTimeoutRunnable = this::onConvertTimeout;
-	/** AIDL 结果回调：oneway 回调来自 binder 线程，切主线程处理 UI。 */
-	private final IConversionCallback.Stub conversionCallback = new IConversionCallback.Stub() {
-		@Override
-		public void onResult(int resultCode, String dexPath, String errorMessage) {
-			mainHandler.post(() -> onConversionResult(resultCode));
-		}
-	};
-	private final ServiceConnection conversionConnection = new ServiceConnection() {
-		@Override
-		public void onServiceConnected(ComponentName name, IBinder service) {
-			if (conversionDone) {
-				return; // 超时/取消已先行，不再提交任务
-			}
-			conversionService = IConversionService.Stub.asInterface(service);
-			String jarPath = installer == null ? null : installer.getJar();
-			String dexPath = installer == null ? null : installer.getTmpDexOutputPath();
-			if (jarPath == null || dexPath == null) {
-				KeydroidxLog.e(TAG, "转换任务缺少路径参数（installer 状态异常）");
-				failConversion("安装失败");
-				return;
-			}
-			try {
-				conversionService.convert(jarPath, dexPath, conversionCallback);
-				KeydroidxLog.i(TAG, "转换任务已提交: jar=" + jarPath);
-			} catch (RemoteException e) {
-				KeydroidxLog.e(TAG, "提交转换任务失败", e);
-				failConversion("安装失败");
-			}
-		}
-
-		@Override
-		public void onServiceDisconnected(ComponentName name) {
-			conversionService = null;
-			if (userCancelled || conversionDone) {
-				return; // 主动取消/已收结果后的 disconnect 属预期
-			}
-			// bound-only 服务进程死亡后系统不会重连，disconnect 即终态：
-			// 立即报错，绝不傻等超时（评审 §11.4 问题 4）
-			KeydroidxLog.w(TAG, "转换进程意外终止（被杀/崩溃）");
-			failConversion("安装失败");
-		}
-	};
-
-	private IConversionService conversionService;
-	private boolean conversionBound;
-	/** 转换是否已终结（收到结果 / disconnect / 超时 / 用户取消），用于忽略迟到回调。 */
-	private boolean conversionDone;
-	/** 用户主动取消：随后的 disconnect 属预期，不再走错误路径。 */
-	private boolean userCancelled;
 
 	// 视图引用
 	private TextView tvTitle;
@@ -333,15 +254,6 @@ public class KeydroidxInstallerDialog extends DialogFragment {
 	@Override
 	public void onDestroy() {
 		compositeDisposable.dispose();
-		mainHandler.removeCallbacks(convertTimeoutRunnable);
-		if (conversionBound) {
-			// 弹窗销毁时转换仍在进行（如宿主 Activity 被杀）：取消并解绑，
-			// 避免 :convert 子进程变成无主的占大堆进程
-			userCancelled = true;
-			conversionDone = true;
-			cancelConversionProcess();
-			unbindConversion();
-		}
 		super.onDestroy();
 	}
 
@@ -462,13 +374,6 @@ public class KeydroidxInstallerDialog extends DialogFragment {
 
 	private void cancelInstall() {
 		KeydroidxLog.i(TAG, "用户取消安装（state=" + uiState + "）");
-		// 转换进行中：dx 同步不可中断，通知 :convert 子进程自杀立即释放大堆——
-		// 否则空进程的 128MB 堆要等 LMK 回收，低内存机上 LMK 可能转杀前台桌面（评审 §11.4 问题 3）
-		userCancelled = true;
-		conversionDone = true;
-		mainHandler.removeCallbacks(convertTimeoutRunnable);
-		cancelConversionProcess();
-		unbindConversion();
 		compositeDisposable.dispose();
 		cleanupInstallerAsync();
 		dismiss();
@@ -678,136 +583,16 @@ public class KeydroidxInstallerDialog extends DialogFragment {
 		uiState = UI_STATE_INSTALLING;
 		updateUi();
 
-		// 第一段（主进程）：存储门禁 / tmpDir / JAR 下载与 JAD 校验，全部在 bindService 之前完成
-		// （评审 §11.4 问题 9：这段含 STATUS_UNMATCHED 提前返回，不能交给无 DB 的 :convert 子进程）
-		Disposable disposable = Single.create((SingleEmitter<Integer> emitter) -> {
-					if (installer.prepareInstall(emitter)) {
-						emitter.onSuccess(INSTALL_PREPARED);
-					}
-				})
+		Disposable disposable = Single.create(installer::install)
 				.subscribeOn(Schedulers.computation())
 				.observeOn(AndroidSchedulers.mainThread())
 				.subscribe(this::onInstallResult, this::onError);
 		compositeDisposable.add(disposable);
-	}
-
-	/** 绑定 :convert 转换进程，dx 段全部在该进程执行；主进程只收结果码。 */
-	private void startConversion() {
-		if (conversionBound) {
-			return; // 防御：不重复绑定
-		}
-		KeydroidxLog.i(TAG, "绑定独立转换进程");
-		Intent intent = new Intent(requireContext(), ConversionService.class);
-		try {
-			conversionBound = requireContext().bindService(intent, conversionConnection,
-					Context.BIND_AUTO_CREATE);
-		} catch (Exception e) {
-			KeydroidxLog.e(TAG, "绑定转换服务异常", e);
-			conversionBound = false;
-		}
-		if (!conversionBound) {
-			// 绑定失败属程序自身缺陷，按 §4.6 记 e
-			KeydroidxLog.e(TAG, "转换服务绑定失败");
-			cleanupInstallerAsync();
-			showError("安装失败");
-			return;
-		}
-		mainHandler.postDelayed(convertTimeoutRunnable, CONVERT_TIMEOUT_MS);
-	}
-
-	/** 收到 :convert 的转换结果（主线程）。 */
-	private void onConversionResult(int resultCode) {
-		if (conversionDone) {
-			KeydroidxLog.i(TAG, "忽略迟到的转换结果: " + resultCode);
-			return;
-		}
-		conversionDone = true;
-		mainHandler.removeCallbacks(convertTimeoutRunnable);
-		unbindConversion();
-		if (resultCode == ConversionResultCodes.RESULT_OK) {
-			KeydroidxLog.i(TAG, "独立进程转换成功，继续落盘登记");
-			runFinalize();
-			return;
-		}
-		// OOM / 格式错误 / IO 是预期内的输入问题，按 §4.6 记 w 不记 e（不消耗上报配额）
-		if (resultCode == ConversionResultCodes.RESULT_OOM
-				|| resultCode == ConversionResultCodes.RESULT_DEX_ERROR
-				|| resultCode == ConversionResultCodes.RESULT_IO_ERROR
-				|| resultCode == ConversionResultCodes.RESULT_BUSY) {
-			KeydroidxLog.w(TAG, "独立进程转换失败: resultCode=" + resultCode);
-		} else {
-			KeydroidxLog.e(TAG, "独立进程返回未知结果码: " + resultCode);
-		}
-		cleanupInstallerAsync();
-		showError(ConversionResultCodes.messageFor(resultCode));
-	}
-
-	/** 第三段（主进程）：dx 成功后的落盘与登记，复用现有 onInstallResult/onError 回调链。 */
-	private void runFinalize() {
-		Disposable disposable = Single.create(installer::finalizeInstall)
-				.subscribeOn(Schedulers.computation())
-				.observeOn(AndroidSchedulers.mainThread())
-				.subscribe(this::onInstallResult, this::onError);
-		compositeDisposable.add(disposable);
-	}
-
-	/** 转换链路异常终止（disconnect / 提交失败）：立即报错并清理，不等超时。 */
-	private void failConversion(String message) {
-		if (conversionDone) {
-			return;
-		}
-		conversionDone = true;
-		mainHandler.removeCallbacks(convertTimeoutRunnable);
-		unbindConversion();
-		cleanupInstallerAsync();
-		showError(message);
-	}
-
-	/** 总超时兜底：覆盖「服务一直连不上 / 连上后永远无回调」的卡死场景。 */
-	private void onConvertTimeout() {
-		if (conversionDone) {
-			return;
-		}
-		KeydroidxLog.w(TAG, "转换超时（" + CONVERT_TIMEOUT_MS / 1000 + "s），中止安装");
-		// 子进程里的 dx 不可中断，走 cancel 让其自杀释放内存
-		userCancelled = true;
-		cancelConversionProcess();
-		failConversion("转换耗时过长，安装失败");
-	}
-
-	private void cancelConversionProcess() {
-		IConversionService svc = conversionService;
-		if (svc == null) {
-			return; // 尚未连接：unbind 后 BIND_AUTO_CREATE 会回收刚 spawn 的空进程，无堆可泄
-		}
-		try {
-			svc.cancel();
-		} catch (RemoteException e) {
-			KeydroidxLog.w(TAG, "请求取消转换失败: " + e.getMessage());
-		}
-	}
-
-	private void unbindConversion() {
-		if (conversionBound) {
-			conversionBound = false;
-			try {
-				requireContext().unbindService(conversionConnection);
-			} catch (Exception e) {
-				// 进程可能已死或未完成连接，预期内降级，记 w
-				KeydroidxLog.w(TAG, "解绑转换服务失败: " + e.getMessage());
-			}
-		}
-		conversionService = null;
 	}
 
 	private void onInstallResult(Integer status) {
 		KeydroidxLog.i(TAG, "install 返回状态: " + status);
 
-		if (status != null && status == INSTALL_PREPARED) {
-			// 主进程准备就绪：把 dx 段交给 :convert 独立进程
-			startConversion();
-			return;
-		}
 		if (status != null && status == AppInstaller.STATUS_SUCCESS) {
 			installedApp = installer.getExistsApp();
 			uiState = UI_STATE_SUCCESS;

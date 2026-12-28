@@ -84,22 +84,6 @@ public class EmulatorApplication extends Application {
 			MultiDex.install(this);
 		}
 
-		// :convert 转换子进程（JAR→DEX，见 docs/JAR安装独立转换进程方案设计.md §11.4 问题 1/2/5）
-		// 走最小初始化，绝不复用下方 :midlet 的 else 分支——那个分支跑 initAcra
-		// （ACRA.init + 签名校验 IPC + installCrashHandler），且顶部的 CrashReporter 会落
-		// pending_report 标记。对一个只活几秒、无 UI 的转换进程：
-		// ① ACRA/签名 IPC 白白拖慢每次绑定；② 低端机装大 JAR 失败是高频场景，
-		// 未捕获异常一旦进入崩溃上报链会刷爆服务端每日 20 次配额（连带手动反馈一起挂）。
-		// 转换失败模式已知（OOM/格式错/IO），全部经 AIDL RESULT_* 码回传主进程上报，
-		// 本进程不需要崩溃上报能力；其 w/i 日志靠 KeydroidxLog 落盘供反馈 zip 抓取。
-		if (isConvertProcess()) {
-			ContextHolder.setApplication(this);
-			KeydroidxLog.init(this);
-			android.util.Log.i(TAG, "convert 进程最小初始化完成，耗时 "
-					+ (System.currentTimeMillis() - appStart) + "ms");
-			return;
-		}
-
 		// 【全局崩溃入口，必须最早安装】此后本进程任意线程逃逸出的 Throwable（Error / RuntimeException…）
 		// 都会先落「待上传」标记、再落盘日志、最后交给链上原有处理器（ACRA / 系统「已停止运行」）。
 		// 安装点一旦后移，下面这些初始化（主题注入、字体、SharedPreferences、Shizuku、日志系统）
@@ -294,35 +278,6 @@ public class EmulatorApplication extends Application {
 		} catch (Exception e) {
 			android.util.Log.w(TAG, "installCrashHandler 失败", e);
 		}
-	}
-
-	/**
-	 * 读取 /proc/self/cmdline 判断当前是否为 :convert 转换子进程
-	 * （与 {@link #isMainProcess()} 同款轻量读法，无 Binder IPC）。
-	 * 必须在 KeydroidxLog.init 之前可用——本方法在 attachBaseContext 早期调用，
-	 * 此时门面未 init，KeydroidxLog.w 会走 logcat 早退路径，安全。
-	 */
-	private boolean isConvertProcess() {
-		try {
-			java.io.BufferedReader br = new java.io.BufferedReader(
-					new java.io.FileReader("/proc/self/cmdline"));
-			try {
-				String cmdline = br.readLine();
-				if (cmdline != null) {
-					int end = cmdline.indexOf('\0');
-					if (end > 0) {
-						cmdline = cmdline.substring(0, end);
-					}
-					return cmdline.contains(getPackageName() + ":convert");
-				}
-			} finally {
-				br.close();
-			}
-		} catch (Exception ignore) {
-			// 读不到 cmdline 视作非转换进程，按原路径初始化（预期内降级，不阻断启动）
-			KeydroidxLog.w(TAG, "isConvertProcess failed: " + ignore.getMessage());
-		}
-		return false;
 	}
 
 	/** 读取 /proc/self/cmdline 判断当前是否为主进程（轻量文件读取，无 Binder IPC）。 */
