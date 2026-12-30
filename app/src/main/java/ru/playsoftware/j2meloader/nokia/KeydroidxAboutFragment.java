@@ -18,7 +18,7 @@ import io.github.cctyl.nokia.common.ui.about.KeydroidxAboutConfig;
  *
  * <p>config 由 {@link KeydroidxDesktopSettingsFragment} 通过 {@link #newInstance(KeydroidxAboutConfig)}
  * 注入；内容包括 appName/version/icon（createDefault 自动读取）、repoUrl、videoUrl、
- * author、acknowledgements、extraStatement，以及检查更新（带 flavor 后缀剥离）与详细日志开关。</p>
+ * author、acknowledgements、extraStatement，以及检查更新（平台 /config 下发 Version Code）与详细日志开关。</p>
  */
 public class KeydroidxAboutFragment extends io.github.cctyl.nokia.common.ui.about.KeydroidxAboutFragment {
 

@@ -301,10 +301,10 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 		}
 		if (group == GROUP_SYSTEM && index == 4) {
 			boolean enabled = KeydroidxUpdatePrefs.isAutoCheckEnabled(requireContext());
-			String ignored = KeydroidxUpdatePrefs.getIgnoredVersion(requireContext());
-			String text = enabled ? "自动检查更新：每日" : "自动检查更新：关闭";
-			if (enabled && !ignored.isEmpty()) {
-				text += "（已忽略 v" + ignored + "）";
+			long ignoredCode = KeydroidxUpdatePrefs.getIgnoredVersionCode(requireContext());
+			String text = enabled ? "自动检查更新：每5天" : "自动检查更新：关闭";
+			if (enabled && ignoredCode > 0) {
+				text += "（已忽略版本号 " + ignoredCode + "）";
 			}
 			return text;
 		}
@@ -527,12 +527,12 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 
 	/**
 	 * 切换自动检查更新开关（core 通用能力，默认开启）：
-	 * 开启=每日检查一次 GitHub 新版本并发通知；关闭=仅保留「关于」页手动检查。
+	 * 开启=每 5 天检查一次新版本并提醒；关闭=仅保留「关于」页手动检查。
 	 */
 	private void toggleAutoUpdateCheck() {
 		boolean next = !KeydroidxUpdatePrefs.isAutoCheckEnabled(requireContext());
 		KeydroidxUpdatePrefs.setAutoCheckEnabled(requireContext(), next);
-		KeydroidxLog.i("SettingsGroup", "自动检查更新切换为: " + (next ? "每日" : "关闭"));
+		KeydroidxLog.i("SettingsGroup", "自动检查更新切换为: " + (next ? "每5天" : "关闭"));
 		if (tvNames != null && tvNames.length > 4 && tvNames[4] != null) {
 			tvNames[4].setText(getItemDisplayName(4));
 		}

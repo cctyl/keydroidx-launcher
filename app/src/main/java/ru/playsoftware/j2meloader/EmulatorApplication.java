@@ -140,7 +140,7 @@ public class EmulatorApplication extends Application {
 			// 保证「附带运行日志」抓到的就是我们实际落盘的那份。
 			KeydroidxFeedback.init(new KeydroidxFeedbackConfig(
 					BuildConfig.FEEDBACK_URL,
-					BuildConfig.FEEDBACK_SECRET_KEY,
+					BuildConfig.FEEDBACK_TOKEN_SECRET,
 					"KeydroidX-Launcher",
 					BuildConfig.VERSION_NAME,
 					null));
@@ -206,28 +206,13 @@ public class EmulatorApplication extends Application {
 	private void scheduleAutoUpdateCheck() {
 		try {
 			KeydroidxUpdateConfig config = new KeydroidxUpdateConfig(
-					"https://github.com/cctyl/keydroidx-launcher")
-					.setCurrentVersion(stripFlavorSuffix(BuildConfig.VERSION_NAME));
+					BuildConfig.FEEDBACK_URL,
+					"KeydroidX-Launcher",
+					BuildConfig.FEEDBACK_TOKEN_SECRET);
 			KeydroidxAutoUpdateChecker.checkOncePerDay(this, config, 8000);
 		} catch (Throwable t) {
 			KeydroidxLog.w(TAG, "schedule auto update check failed: " + t.getMessage(), t);
 		}
-	}
-
-	/**
-	 * 剥离 flavor 渠道后缀（-open/-play/-dev-NNNNN），只保留逻辑版本号，
-	 * 避免 semver 比较把渠道后缀当 pre-release 修饰段误判为「有新版本」。
-	 */
-	private static String stripFlavorSuffix(String versionName) {
-		if (versionName == null || versionName.isEmpty()) {
-			return versionName;
-		}
-		String flavor = BuildConfig.FLAVOR;
-		if (flavor == null || flavor.isEmpty()) {
-			return versionName;
-		}
-		String pattern = "-" + java.util.regex.Pattern.quote(flavor) + "(-\\d+)?$";
-		return versionName.replaceFirst(pattern, "");
 	}
 
 	/** ACRA 崩溃上报初始化（签名校验等 IPC 较慢，从首帧路径移出）。 */

@@ -23,7 +23,6 @@ import io.github.cctyl.nokia.common.util.KeydroidxDimens;
 import ru.playsoftware.j2meloader.BuildConfig;
 import ru.playsoftware.j2meloader.R;
 
-import java.util.regex.Pattern;
 
 /**
  * 桌面设置主菜单（分类层）。纵向列表展示各大类设置入口：
@@ -201,7 +200,7 @@ public class KeydroidxDesktopSettingsFragment extends KeydroidxListPageFragment 
 
 	/**
 	 * 构造关于页配置：复用 common 的统一关于页，内容与原自定义页对齐。
-	 * 检查更新开启，并传入剥干净的逻辑版本号（见 {@link #stripFlavorSuffix}）。
+	 * 检查更新开启；版本码由平台 /config 下发，与反馈/安装统计共用同一份网关配置。
 	 */
 	private KeydroidxAboutConfig buildAboutConfig() {
 		return KeydroidxAboutConfig.createDefault(requireContext())
@@ -216,29 +215,7 @@ public class KeydroidxDesktopSettingsFragment extends KeydroidxListPageFragment 
 							"• Google Material Icons\n" +
 							"• S60 图标库 / s60-icon-pack (x1unix)")
 				.setShowUpdateCheck(true)
-				.setUpdateCurrentVersion(stripFlavorSuffix(BuildConfig.VERSION_NAME))
 				.setShowDetailedLogToggle(true);
 	}
 
-	/**
-	 * 剥离 flavor 渠道后缀（-open/-play/-dev-NNNNN），只保留逻辑版本号。
-	 *
-	 * <p>AGP 构建会把 productFlavors 的 versionNameSuffix 追加到 defaultConfig.versionName 上
-	 * 写进最终 manifest，运行时 {@link BuildConfig#VERSION_NAME} 读到的就是带后缀的串（如 1.3.1-open）。
-	 * 渠道后缀并非 pre-release 标记，但 semver 比较会把它当成修饰段判为更小，
-	 * 导致与 GitHub 裸 tag（如 1.3.1）误判为「有新版本」。这里按 {@link BuildConfig#FLAVOR}
-	 * 把尾部对应后缀剥掉后再交给检查器。</p>
-	 */
-	private static String stripFlavorSuffix(String versionName) {
-		if (versionName == null || versionName.isEmpty()) {
-			return versionName;
-		}
-		String flavor = BuildConfig.FLAVOR;
-		if (flavor == null || flavor.isEmpty()) {
-			return versionName;
-		}
-		// 匹配尾部 "-<flavor>" 或 "-<flavor>-<数字>"（dev 的 versionNameSuffix = "-dev-" + digits）
-		String pattern = "-" + Pattern.quote(flavor) + "(-\\d+)?$";
-		return versionName.replaceFirst(pattern, "");
-	}
 }

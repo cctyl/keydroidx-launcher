@@ -28,6 +28,8 @@ import androidx.fragment.app.FragmentManager;
 import java.util.ArrayList;
 import java.util.List;
 
+import ru.playsoftware.j2meloader.BuildConfig;
+
 import io.github.cctyl.nokia.common.model.KeyResolver;
 import io.github.cctyl.nokia.common.model.KeydroidxKeyAction;
 import io.github.cctyl.nokia.common.ui.KeydroidxTheme;
@@ -180,7 +182,9 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			}
 			try {
 				KeydroidxUpdateConfig config = new KeydroidxUpdateConfig(
-						"https://github.com/cctyl/keydroidx-launcher");
+						BuildConfig.FEEDBACK_URL,
+						"KeydroidX-Launcher",
+						BuildConfig.FEEDBACK_TOKEN_SECRET);
 				if (KeydroidxAutoUpdateChecker.showPendingUpdateDialog(this, config)) {
 					updateReminderShownThisSession = true;
 				}
