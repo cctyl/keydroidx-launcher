@@ -42,6 +42,7 @@ import ru.playsoftware.j2meloader.util.FileUtils;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 public class Config {
+	private static final String TAG = "Config";
 	public static final String DEX_OPT_CACHE_DIR = "dex_opt";
 	/**
 	 * 安装期 dx 单批输入的 class 累计体积上限（字节）。
@@ -86,10 +87,26 @@ public class Config {
 				+ "/" + appName;
 		SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
 		String path = FileUtils.isExternalStorageLegacy() ?
-				preferences.getString(PREF_EMULATOR_DIR, null) :
-				context.getExternalFilesDir(null).getPath();
+				preferences.getString(PREF_EMULATOR_DIR, null) : null;
+		if (!FileUtils.isExternalStorageLegacy()) {
+			File externalDir = context.getExternalFilesDir(null);
+			// 外部存储不可用/分区未挂载时 getExternalFilesDir 可能返回 null，直接取 path 会抛 NPE
+			if (externalDir != null) {
+				path = externalDir.getPath();
+			} else {
+				KeydroidxLog.w(TAG, "getExternalFilesDir 返回 null，外部存储不可用，进入回退链");
+			}
+		}
 		if (path == null) {
-			path = Environment.getExternalStorageDirectory() + "/" + appName;
+			// 回退顺序：legacy 外部路径 → 应用内部 filesDir，保证静态块不抛异常
+			File legacyDir = new File(Environment.getExternalStorageDirectory(), appName);
+			if (legacyDir.exists() || legacyDir.mkdirs()) {
+				path = legacyDir.getPath();
+				KeydroidxLog.w(TAG, "工作目录回退 legacy 路径: " + path);
+			} else {
+				path = context.getFilesDir().getPath();
+				KeydroidxLog.w(TAG, "工作目录回退内部 filesDir: " + path);
+			}
 		}
 		initDirs(path);
 		preferences.registerOnSharedPreferenceChangeListener(sPrefListener);
@@ -141,7 +158,7 @@ public class Config {
 		File configDir = new File(workDir + Config.MIDLET_CONFIGS_DIR + appDir.getName());
 		if (showSettings) {
 			// 用户显式点「设置」：打开设置界面（沿用原行为）
-			KeydroidxLog.i("Config", "startApp: 显式打开设置界面 -> " + name);
+			KeydroidxLog.i(TAG, "startApp: 显式打开设置界面 -> " + name);
 			Intent intent = new Intent(ACTION_EDIT, Uri.parse(path),
 					context, ConfigActivity.class);
 			intent.putExtra(KEY_MIDLET_NAME, name);
@@ -158,18 +175,18 @@ public class Config {
 				File defDir = new File(Config.getProfilesDir(), defProfile);
 				if (defDir.exists()) {
 					FileUtils.copyFiles(defDir, configDir, null);
-					KeydroidxLog.i("Config", "startApp: 新 JAR 套用默认 profile '" + defProfile
+					KeydroidxLog.i(TAG, "startApp: 新 JAR 套用默认 profile '" + defProfile
 							+ "' -> " + configDir.getAbsolutePath());
 				} else {
-					KeydroidxLog.w("Config", "startApp: 默认 profile 目录不存在: " + defDir);
+					KeydroidxLog.w(TAG, "startApp: 默认 profile 目录不存在: " + defDir);
 				}
 			} else {
-				KeydroidxLog.w("Config", "startApp: 未设置默认 profile，无法套用全局设置");
+				KeydroidxLog.w(TAG, "startApp: 未设置默认 profile，无法套用全局设置");
 			}
 		}
 		if (configDir.exists()) {
 			// 已有配置（或已套用全局设置）：直接启动
-			KeydroidxLog.i("Config", "startApp: 直接启动 -> " + name);
+			KeydroidxLog.i(TAG, "startApp: 直接启动 -> " + name);
 			Intent intent = new Intent(Intent.ACTION_DEFAULT, Uri.parse(path),
 					context, MicroActivity.class);
 			intent.putExtra(KEY_MIDLET_NAME, name);
@@ -183,7 +200,7 @@ public class Config {
 			}
 		} else {
 			// 没有任何兜底配置：仍走设置界面（保持原行为）
-			KeydroidxLog.i("Config", "startApp: 无默认配置，退回设置界面 -> " + name);
+			KeydroidxLog.i(TAG, "startApp: 无默认配置，退回设置界面 -> " + name);
 			Intent intent = new Intent(ACTION_EDIT, Uri.parse(path),
 					context, ConfigActivity.class);
 			intent.putExtra(KEY_MIDLET_NAME, name);

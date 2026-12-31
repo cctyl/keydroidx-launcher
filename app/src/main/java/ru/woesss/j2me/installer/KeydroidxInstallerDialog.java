@@ -613,7 +613,9 @@ public class KeydroidxInstallerDialog extends DialogFragment {
 	}
 
 	private void onError(Throwable e) {
-		KeydroidxLog.e(TAG, "安装错误", e);
+		// 用户选择的 JAR/JAD 自身问题（坏描述符、缺清单/属性、文件不可读等）属输入环境问题，
+		// 非程序缺陷，记 w 不触发自动上报；UI 错误对话框反馈不变
+		KeydroidxLog.w(TAG, "安装错误", e);
 		cleanupInstaller();
 		showError(e.getMessage());
 	}

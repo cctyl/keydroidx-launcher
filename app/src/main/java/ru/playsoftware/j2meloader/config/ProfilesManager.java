@@ -43,7 +43,7 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 public class ProfilesManager {
 
-	private static final String TAG = ProfilesManager.class.getName();
+	private static final String TAG = "ProfilesManager";
 	private static final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 
 	static ArrayList<Profile> getProfiles() {
@@ -109,12 +109,21 @@ public class ProfilesManager {
 
 	@Nullable
 	public static ProfileModel loadConfig(File dir) {
+		if (dir == null) {
+			KeydroidxLog.w(TAG, "loadConfig: 配置目录为 null，跳过");
+			return null;
+		}
 		File file = new File(dir, Config.MIDLET_CONFIG_FILE);
 		ProfileModel params = null;
 		if (file.exists()) {
 			try (FileReader reader = new FileReader(file)) {
 				params = gson.fromJson(reader, ProfileModel.class);
-				params.dir = dir;
+				// 空文件 / 内容为 "null" / 被截断时 Gson 返回 null；此时写 params.dir 会抛 NPE
+				if (params == null) {
+					KeydroidxLog.w(TAG, "loadConfig: 配置文件内容为空或非法，按无配置处理: " + file);
+				} else {
+					params.dir = dir;
+				}
 			} catch (FileNotFoundException e) {
 				// exists() 为 true 却打不开：多为存储权限缺失或文件权限被外部工具改坏，
 				// 属预期内的环境问题，按日志规范记 w（不落「待上传」标记）。
@@ -130,13 +139,18 @@ public class ProfilesManager {
 					HashMap<String, Object> map = XmlUtils.readMapXml(in);
 					JsonElement json = gson.toJsonTree(map);
 					params = gson.fromJson(json, ProfileModel.class);
-					params.dir = dir;
-					// Fix keyboard shape for old configs
-					if (params.vkType == 1 || params.vkType == 2) {
-						params.vkButtonShape = VirtualKeyboard.ROUND_RECT_SHAPE;
-					}
-					if (saveConfig(params) && oldFile.delete()) {
-						KeydroidxLog.d(TAG, "loadConfig: old config file deleted");
+					if (params == null) {
+						// 同样防 Gson 返回 null：空 map / null 节点时不能直接写 params.dir
+						KeydroidxLog.w(TAG, "loadConfig: 旧配置文件内容为空或非法，跳过迁移: " + oldFile);
+					} else {
+						params.dir = dir;
+						// Fix keyboard shape for old configs
+						if (params.vkType == 1 || params.vkType == 2) {
+							params.vkButtonShape = VirtualKeyboard.ROUND_RECT_SHAPE;
+						}
+						if (saveConfig(params) && oldFile.delete()) {
+							KeydroidxLog.d(TAG, "loadConfig: old config file deleted");
+						}
 					}
 				} catch (FileNotFoundException e) {
 					KeydroidxLog.w(TAG, "loadConfig: 旧配置文件不可读，跳过: " + oldFile, e);

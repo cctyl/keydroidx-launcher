@@ -56,6 +56,17 @@ import ru.playsoftware.j2meloader.util.FileUtils;
 public class KeydroidxShortcutSettingsFragment extends KeydroidxListPageFragment {
 	private static final String TAG = "ShortcutSettings";
 
+	/**
+	 * 缓存的应用上下文：异步加载在 IO 线程执行，页面退出后 requireActivity() 会抛
+	 * IllegalStateException("not attached")，IO 路径一律使用该上下文。
+	 */
+	private Context appContext;
+
+	@Override
+	public void onAttach(@NonNull Context context) {
+		super.onAttach(context);
+		appContext = context.getApplicationContext();
+	}
 
 	private LinearLayout appListLayout;
 	private final List<KeydroidxAppItem> allApps = new ArrayList<>();
@@ -133,12 +144,12 @@ public class KeydroidxShortcutSettingsFragment extends KeydroidxListPageFragment
 
 	/** 加载安卓可启动应用 */
 	private void loadAndroidApps(List<KeydroidxAppItem> out) {
-		PackageManager pm = requireActivity().getPackageManager();
+		PackageManager pm = appContext.getPackageManager();
 		Intent main = new Intent(Intent.ACTION_MAIN, null);
 		main.addCategory(Intent.CATEGORY_LAUNCHER);
 		// flags=0：只枚举已安装且已启用的可启动组件，不混入停用组件/卸载残留包
 		List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
-		String selfPkg = requireActivity().getPackageName();
+		String selfPkg = appContext.getPackageName();
 		// 同包多 launcher 入口（如系统相机/短信注册了多个 Activity）按包名去重，只保留第一个，
 		// 避免同一个应用在快捷栏列表里出现多项、被重复加入快捷栏
 		Set<String> seenPkgs = new HashSet<>();
@@ -206,7 +217,7 @@ public class KeydroidxShortcutSettingsFragment extends KeydroidxListPageFragment
 
 		AppDatabase db = null;
 		try {
-			db = AppDatabase.open(requireActivity().getApplicationContext(), emulatorDir);
+			db = AppDatabase.open(appContext, emulatorDir);
 			AppItemDao dao = db.appItemDao();
 			List<AppItem> j2meApps = dao.getAllSingle(new SimpleSortQuery()).blockingGet();
 
@@ -227,7 +238,7 @@ public class KeydroidxShortcutSettingsFragment extends KeydroidxListPageFragment
 				// 劫持 launchIntent 的 component 来存储 J2ME 信息（临时代码结构）
 				// 用一个特殊 Intent 来携带 J2ME 数据
 				Intent placeholder = new Intent();
-				placeholder.setClassName(requireActivity().getPackageName(),
+				placeholder.setClassName(appContext.getPackageName(),
 						"j2me:" + label + ":" + app.getPathExt());
 				item.launchIntent = placeholder;
 				out.add(item);
