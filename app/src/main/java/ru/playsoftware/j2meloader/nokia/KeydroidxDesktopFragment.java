@@ -1901,7 +1901,8 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 								KeydroidxLog.w(TAG, "打开应用未找到或已被卸载: " + pkgAndCls, e);
 								Toast.makeText(ctx, "未找到应用「" + item.label + "」，可能已被卸载", Toast.LENGTH_SHORT).show();
 							} else {
-								KeydroidxLog.e(TAG, "打开应用失败: " + pkgAndCls, e);
+								// 环境性/第三方问题：应用组件不存在或设备不支持，记 w 不触发上报
+								KeydroidxLog.w(TAG, "打开应用失败: " + pkgAndCls, e);
 								Toast.makeText(ctx, "打开应用失败: " + item.label, Toast.LENGTH_SHORT).show();
 							}
 						}
@@ -2431,7 +2432,8 @@ public class KeydroidxDesktopFragment extends KeydroidxPageFragment {
 			KeydroidxLog.w(TAG, "启动快捷栏应用未找到或已被卸载: " + app.label, e);
 			Toast.makeText(ctx, "未找到应用「" + app.label + "」，可能已被卸载", Toast.LENGTH_SHORT).show();
 		} catch (Exception e) {
-			KeydroidxLog.e(TAG, "启动快捷栏应用失败: " + app.label, e);
+			// 环境性/第三方问题：快捷栏应用组件不存在或权限被拒，记 w 不触发上报
+			KeydroidxLog.w(TAG, "启动快捷栏应用失败: " + app.label, e);
 			Toast.makeText(ctx, "启动失败: " + app.label, Toast.LENGTH_SHORT).show();
 		}
 	}

@@ -174,7 +174,8 @@ public class ShizukuRootFragment extends KeydroidxListPageFragment {
 					//    用户允许后脚本才真正执行（超时 15s，见 KeydroidxRootShell）。
 					boolean execOk = startServerAsRoot();
 					if (!execOk) {
-						KeydroidxLog.e(TAG, "root 激活失败：无 root 或 su 授权被拒");
+						// 环境不支持（设备无 root 或用户拒绝 su 授权），记 w 不触发上报；logcat 仍保留诊断
+						KeydroidxLog.w(TAG, "root 激活失败：无 root 或 su 授权被拒");
 						mainHandler.post(new Runnable() {
 							@Override
 							public void run() {
@@ -339,7 +340,8 @@ public class ShizukuRootFragment extends KeydroidxListPageFragment {
 					+ "echo \"$L\"; "
 					+ "echo '=== END ==='";
 			KeydroidxRootShell.Result r = KeydroidxRootShell.exec(requireContext(), diag, 10000);
-			KeydroidxLog.e(TAG, "root 激活失败诊断(exit " + r.code + "):\n" + r.out);
+			// 环境不支持：设备无 root 属正常场景，诊断全文仍写入日志，记 w 不触发上报
+			KeydroidxLog.w(TAG, "root 激活失败诊断(exit " + r.code + "):\n" + r.out);
 			// 保险起见多一步：把整个 minishizuku.log 原样复制到 KeydroidxLog 日志目录，
 			// 保留完整原始文件（内联 tail 只截了 80 行），方便事后排查 / 寄回。
 			copyMinishizukuLog();

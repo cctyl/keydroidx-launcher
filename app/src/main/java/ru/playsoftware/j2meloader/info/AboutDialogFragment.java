@@ -50,7 +50,10 @@ public class AboutDialogFragment extends DialogFragment {
 		tv.setText(Html.fromHtml(message.toString()));
 		tv.setTextSize(16);
 		tv.setMovementMethod(new ScrollingMovementMethod());
-		Linkify.addLinks(tv, Linkify.ALL);
+		// 不使用 Linkify.ALL：它包含 MAP_ADDRESSES，系统 gatherMapLinks 内部会初始化 WebView
+		// （WebView.findAddress），无 WebView 包的设备直接抛 MissingWebViewPackageException 崩溃。
+		// 关于页只需识别网址 / 邮箱 / 电话。
+		Linkify.addLinks(tv, Linkify.WEB_URLS | Linkify.EMAIL_ADDRESSES | Linkify.PHONE_NUMBERS);
 		float density = getResources().getDisplayMetrics().density;
 		int paddingHorizontal = (int) (density * 20);
 		int paddingVertical = (int) (density * 14);

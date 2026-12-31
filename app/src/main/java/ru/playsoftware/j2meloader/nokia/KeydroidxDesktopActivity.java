@@ -56,6 +56,7 @@ import ru.playsoftware.mini_shizuku.Shizuku;
 public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		implements KeydroidxPageHost, KeyResolver {
 
+	private static final String TAG = "Desktop";
 	private static final String ACTION_HOME = Intent.ACTION_MAIN;
 	private static final String CATEGORY_HOME = Intent.CATEGORY_HOME;
 	private static KeydroidxDesktopActivity sInstance = null;
@@ -121,7 +122,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		Fragment existing = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 		if (existing == null) {
 			if (!keyBinding.isWizardDone()) {
-				KeydroidxLog.i("Desktop", "首次启动：进入按键绑定向导");
+				KeydroidxLog.i(TAG, "首次启动：进入按键绑定向导");
 				loadWizardFragment();
 			} else {
 				loadDesktopFragment();
@@ -151,7 +152,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			if (KeydroidxSettingsStorage.isDesktopKeepAliveEnabled(this)) {
 				KeydroidxDesktopKeepAliveService.start(this);
 			} else {
-				KeydroidxLog.i("Desktop", "保活服务已按用户设置关闭，本次不启动");
+				KeydroidxLog.i(TAG, "保活服务已按用户设置关闭，本次不启动");
 			}
 		}
 
@@ -189,7 +190,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 					updateReminderShownThisSession = true;
 				}
 			} catch (Throwable t) {
-				KeydroidxLog.w("Desktop", "show update reminder failed: " + t.getMessage(), t);
+				KeydroidxLog.w(TAG, "show update reminder failed: " + t.getMessage(), t);
 			}
 		};
 		Handler h = new Handler(Looper.getMainLooper());
@@ -215,22 +216,22 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		getWindow().getDecorView().post(() -> {
 			if (isFinishing() || isDestroyed()) return;
 			if (KeydroidxPermissionManager.isCorePermissionsGranted(this)) {
-				KeydroidxLog.i("Desktop", "启动时核心权限自检：全集就绪");
+				KeydroidxLog.i(TAG, "启动时核心权限自检：全集就绪");
 				return;
 			}
-			KeydroidxLog.i("Desktop", "启动时核心权限自检：存在缺失项，启动批量引导");
+			KeydroidxLog.i(TAG, "启动时核心权限自检：存在缺失项，启动批量引导");
 			KeydroidxPermissionManager.requestCorePermissions(
 					this,
 					"检测到部分系统权限缺失，桌面需要电话状态、应用列表、通知及通知使用权权限，以显示信号、展示和启动应用、并常驻通知。",
 					new OnPermissionCallback() {
 						@Override
 						public void onGranted(java.util.List<String> permissions, boolean allGranted) {
-							KeydroidxLog.i("Desktop", "启动时核心权限自检：已补齐 " + permissions);
+							KeydroidxLog.i(TAG, "启动时核心权限自检：已补齐 " + permissions);
 						}
 
 						@Override
 						public void onDenied(java.util.List<String> permissions, boolean doNotAskAgain) {
-							KeydroidxLog.w("Desktop", "启动时核心权限自检：用户拒绝 " + permissions + ", doNotAskAgain=" + doNotAskAgain);
+							KeydroidxLog.w(TAG, "启动时核心权限自检：用户拒绝 " + permissions + ", doNotAskAgain=" + doNotAskAgain);
 						}
 					});
 		});
@@ -240,7 +241,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	public void reloadKeyBindings() {
 		if (keyBinding != null) {
 			keyBinding.reload();
-			KeydroidxLog.i("Desktop", "reloadKeyBindings 完成");
+			KeydroidxLog.i(TAG, "reloadKeyBindings 完成");
 		}
 	}
 
@@ -272,7 +273,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	 * </ul>
 	 */
 	public void requestSetDefaultLauncher() {
-		KeydroidxLog.i("Desktop", "requestSetDefaultLauncher 调用，api=" + Build.VERSION.SDK_INT);
+		KeydroidxLog.i(TAG, "requestSetDefaultLauncher 调用，api=" + Build.VERSION.SDK_INT);
 		try {
 			if (isDefaultLauncher()) {
 				// 已设为默认：RoleManager 不会为已是 holder 的应用再次弹选择器，
@@ -280,7 +281,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 				// 注意：Settings.ACTION_HOME_SETTINGS 是 API 24 新增，4.4 不存在该 Activity，
 				// 低版本退化为隐式 HOME 选择器路径（与下方未设默认分支一致）。
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-					KeydroidxLog.i("Desktop", "已是默认桌面，改为打开系统默认应用(主屏幕)设置页");
+					KeydroidxLog.i(TAG, "已是默认桌面，改为打开系统默认应用(主屏幕)设置页");
 					Intent settings = new Intent(Settings.ACTION_HOME_SETTINGS);
 					settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 					startActivity(settings);
@@ -303,7 +304,8 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 			startActivity(intent);
 		} catch (Exception e) {
-			KeydroidxLog.e("Desktop", "requestSetDefaultLauncher 失败", e);
+			// 环境性问题：4.4.4 老设备无 HOME_SETTINGS 处理页，记 w 不触发上报
+			KeydroidxLog.w(TAG, "requestSetDefaultLauncher 失败", e);
 		}
 	}
 
@@ -325,7 +327,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		// after onSaveInstanceState"），已保存状态下不能再操作 Fragment，直接交给 super.finish()。
 		FragmentManager fm = getSupportFragmentManager();
 		if (fm.getBackStackEntryCount() > 0 && !fm.isStateSaved()) {
-			KeydroidxLog.i("Desktop", "finish() 被子页面调用 -> 出栈返回上一层");
+			KeydroidxLog.i(TAG, "finish() 被子页面调用 -> 出栈返回上一层");
 			exitCurrent();
 			return;
 		}
@@ -364,13 +366,13 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 				center = page.getSoftCenterText();
 			}
 			CharSequence right = page.getSoftRightText();
-			KeydroidxLog.d("Desktop", "refreshPageBar 装配 " + f.getClass().getSimpleName()
+			KeydroidxLog.d(TAG, "refreshPageBar 装配 " + f.getClass().getSimpleName()
 					+ " left=" + left + " center=" + center + " right=" + right);
 			setBottomBar(left == null ? null : left.toString(),
 					center == null ? null : center.toString(),
 					right == null ? null : right.toString());
 		} else {
-			KeydroidxLog.d("Desktop", "refreshPageBar: 当前 Fragment 未实现 KeydroidxPage（"
+			KeydroidxLog.d(TAG, "refreshPageBar: 当前 Fragment 未实现 KeydroidxPage（"
 					+ (f != null ? f.getClass().getSimpleName() : "null") + "），忽略");
 		}
 	}
@@ -397,7 +399,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		// 上报当前页面状态给拦截器（强制：jar 曾把 native 端 page_is_main 改为 0，
 		// 从 jar 返回桌面时须无条件重报，否则红键在桌面会被误判为子页面）
 		reportPageState(true);
-		KeydroidxLog.i("Desktop", "onResume 已调度 StatusBarController 延迟启动");
+		KeydroidxLog.i(TAG, "onResume 已调度 StatusBarController 延迟启动");
 	}
 
 	/** 延迟启动状态栏控制器（首帧后约 200ms），带 onPause 防重入校验与计时日志。 */
@@ -409,17 +411,17 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			@Override
 			public void run() {
 				if (!resumedFlag) {
-					KeydroidxLog.d("Desktop", "状态栏延迟启动取消：Activity 已非 resumed");
+					KeydroidxLog.d(TAG, "状态栏延迟启动取消：Activity 已非 resumed");
 					return;
 				}
 				long start = System.currentTimeMillis();
 				try {
 					statusBarController.start();
 				} catch (Exception e) {
-					KeydroidxLog.w("Desktop", "状态栏延迟启动异常: " + e.getMessage());
+					KeydroidxLog.w(TAG, "状态栏延迟启动异常: " + e.getMessage());
 				}
 				long elapsed = System.currentTimeMillis() - start;
-				KeydroidxLog.i("Desktop", "StatusBarController.start 完成，耗时 " + elapsed + "ms");
+				KeydroidxLog.i(TAG, "StatusBarController.start 完成，耗时 " + elapsed + "ms");
 			}
 		};
 		getWindow().getDecorView().postDelayed(task, 200);
@@ -434,7 +436,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			// onResume 时窗口尚未完全就绪，部分 ROM 会忽略 setRequestedOrientation，
 			// 改用窗口获得焦点的时机再次强制竖屏，作为可靠兜底。
 			int cur = getResources().getConfiguration().orientation;
-			KeydroidxLog.i("Desktop", "onWindowFocusChanged hasFocus=true, 当前方向="
+			KeydroidxLog.i(TAG, "onWindowFocusChanged hasFocus=true, 当前方向="
 					+ (cur == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? "LANDSCAPE" : "PORTRAIT"));
 			setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
 		}
@@ -537,10 +539,10 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	protected void onNewIntent(Intent intent) {
 		super.onNewIntent(intent);
 		if (isHomeIntent(intent)) {
-			KeydroidxLog.i("Desktop", "收到 HOME intent，回到桌面待机");
+			KeydroidxLog.i(TAG, "收到 HOME intent，回到桌面待机");
 			goHome();
 		} else {
-			KeydroidxLog.d("Desktop", "onNewIntent 非 HOME intent，忽略");
+			KeydroidxLog.d(TAG, "onNewIntent 非 HOME intent，忽略");
 		}
 	}
 
@@ -556,7 +558,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 					&& event.getKeyCode() == pendingLockScreenKeyCode) {
 				pendingLockScreenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 				lastHandledDownKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-				KeydroidxLog.i("Desktop", "锁屏按键抬起（UP）：执行锁屏");
+				KeydroidxLog.i(TAG, "锁屏按键抬起（UP）：执行锁屏");
 				lockScreen();
 				return true;
 			}
@@ -565,7 +567,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			// 避免它落入 view 层级（底部软键仍处于 pressed）被系统合成 performClick，
 			// 导致一次按压触发两次动作。
 			if (event.getKeyCode() == lastHandledDownKeyCode) {
-				KeydroidxLog.d("Desktop", "dispatchKeyEvent 拦截已消费按键的 "
+				KeydroidxLog.d(TAG, "dispatchKeyEvent 拦截已消费按键的 "
 						+ (event.getAction() == KeyEvent.ACTION_UP ? "UP" : "REPEAT")
 						+ " " + KeydroidxKeyBinding.keyName(event.getKeyCode()));
 				return true;
@@ -573,7 +575,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			return super.dispatchKeyEvent(event);
 		}
 
-		KeydroidxLog.d("Desktop", "dispatchKeyEvent 收到按下 " + KeydroidxKeyBinding.keyName(event.getKeyCode()));
+		KeydroidxLog.d(TAG, "dispatchKeyEvent 收到按下 " + KeydroidxKeyBinding.keyName(event.getKeyCode()));
 
 		// 每次按键前重新加载绑定，确保从按键绑定设置返回后的修改立即生效
 		if (keyBinding != null) {
@@ -597,12 +599,12 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			// 方向键放行：「按住方向键连续移动 / 翻页」是 S40 的既有行为，属于预期功能。
 			// 录制态下方向键也要吞：此时它是被录制的键码，不参与导航。
 			if (recording || !isDirectionAction(repeatAction)) {
-				KeydroidxLog.d("Desktop", "吞掉长按连发 " + KeydroidxKeyBinding.keyName(event.getKeyCode())
+				KeydroidxLog.d(TAG, "吞掉长按连发 " + KeydroidxKeyBinding.keyName(event.getKeyCode())
 						+ " repeat=" + event.getRepeatCount()
 						+ " action=" + KeydroidxKeyBinding.getActionName(repeatAction));
 				return true;
 			}
-			KeydroidxLog.d("Desktop", "方向键连发放行 repeat=" + event.getRepeatCount());
+			KeydroidxLog.d(TAG, "方向键连发放行 repeat=" + event.getRepeatCount());
 		}
 
 		if (recording) {
@@ -611,7 +613,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			// 录制态下：用户按下的任意物理键（含返回键）都照常录成当前动作的绑定，
 			// 不做任何忽略。\"跳过\"只通过屏幕上的触摸按钮触发（onSkipCurrent），
 			// 不会在这里用返回键实现。
-			KeydroidxLog.i("Desktop", "录制态捕获按键 " + KeydroidxKeyBinding.keyName(kc));
+			KeydroidxLog.i(TAG, "录制态捕获按键 " + KeydroidxKeyBinding.keyName(kc));
 			rec.onKeyRecorded(kc);
 			lastHandledDownKeyCode = kc;
 			return true;
@@ -627,10 +629,10 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 				Fragment bgHost = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 				if (bgHost instanceof KeydroidxBgManagerFragment) {
 					if (keyCode == KeyEvent.KEYCODE_0) {
-						KeydroidxLog.i("Desktop", "数字键 0：后台管理一键清理未保护");
+						KeydroidxLog.i(TAG, "数字键 0：后台管理一键清理未保护");
 						((KeydroidxBgManagerFragment) bgHost).onCleanKey();
 					} else {
-						KeydroidxLog.i("Desktop", "数字键 5：后台管理清理选中");
+						KeydroidxLog.i(TAG, "数字键 5：后台管理清理选中");
 						((KeydroidxBgManagerFragment) bgHost).onClearFocusedKey();
 					}
 					lastHandledDownKeyCode = event.getKeyCode();
@@ -641,7 +643,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
 				Dialog activeDialog = findActiveDialogTarget();
 				if (activeDialog != null && activeDialog.isShowing()) {
-					KeydroidxLog.d("Desktop", "返回键优先交给活跃弹窗处理");
+					KeydroidxLog.d(TAG, "返回键优先交给活跃弹窗处理");
 					activeDialog.dispatchKeyEvent(event);
 					lastHandledDownKeyCode = event.getKeyCode();
 					return true;
@@ -649,14 +651,14 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 				Fragment backHost = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 				if (backHost instanceof KeydroidxFocusHost
 						&& !(backHost instanceof KeydroidxDesktopFragment)) {
-					KeydroidxLog.d("Desktop", "未绑定返回键 -> host.onBack()");
+					KeydroidxLog.d(TAG, "未绑定返回键 -> host.onBack()");
 					boolean backHandled = ((KeydroidxFocusHost) backHost).onBack();
 					if (!backHandled) {
 						// 页面没实现 onBack（漏写 → 落到 common 基类的 return false）时，宿主这里会把返回键一起吞掉：
 						// 实体按键机上还有系统兜底（未消费的真机事件回流系统 → 系统弹返回栈），
 						// 而触屏模式的虚拟软键是注入事件、没有回流路径，页面就会彻底卡死。
 						// 此处只点名页面便于定位，行为保持与历史一致（不替页面决定退出）。
-						KeydroidxLog.w("Desktop", "页面未处理返回键（onBack 返回 false），宿主已吞键 page="
+						KeydroidxLog.w(TAG, "页面未处理返回键（onBack 返回 false），宿主已吞键 page="
 								+ backHost.getClass().getSimpleName() + "，请检查该页面是否漏实现 onBack()");
 					}
 					lastHandledDownKeyCode = event.getKeyCode();
@@ -664,7 +666,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 				}
 			}
 			// 未绑定的按键：允许系统继续处理（如音量键仍然调整音量）
-			KeydroidxLog.d("Desktop", "未绑定的按键 " + KeydroidxKeyBinding.keyName(event.getKeyCode())
+			KeydroidxLog.d(TAG, "未绑定的按键 " + KeydroidxKeyBinding.keyName(event.getKeyCode())
 					+ "，交给系统处理");
 			resetLastHandledKeyCode();
 			return super.dispatchKeyEvent(event);
@@ -675,14 +677,14 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		if (keyCode == KeyEvent.KEYCODE_ENDCALL || keyCode == KeyEvent.KEYCODE_HOME) {
 			Fragment curHost = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 			if (!(curHost instanceof KeydroidxDesktopFragment)) {
-				KeydroidxLog.i("Desktop", "挂机/Home键按下：从子页面返回桌面待机屏");
+				KeydroidxLog.i(TAG, "挂机/Home键按下：从子页面返回桌面待机屏");
 				goHome();
 				lastHandledDownKeyCode = event.getKeyCode();
 				return true;
 			}
 		}
 
-		KeydroidxLog.d("Desktop", "解析动作 " + KeydroidxKeyBinding.getActionName(action)
+		KeydroidxLog.d(TAG, "解析动作 " + KeydroidxKeyBinding.getActionName(action)
 				+ "(" + action + ")");
 
 		// 锁屏动作（* 号键 / 锁屏键）：仅在桌面待机屏生效。
@@ -691,12 +693,12 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		if (action == KeydroidxKeyBinding.ACTION_LOCK_SCREEN) {
 			Fragment lockHost = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 			if (lockHost instanceof KeydroidxDesktopFragment) {
-				KeydroidxLog.i("Desktop", "锁屏按键按下（DOWN）：已拦截，等待抬起执行");
+				KeydroidxLog.i(TAG, "锁屏按键按下（DOWN）：已拦截，等待抬起执行");
 				pendingLockScreenKeyCode = event.getKeyCode();
 				lastHandledDownKeyCode = event.getKeyCode();
 				return true;
 			}
-			KeydroidxLog.d("Desktop", "锁屏动作当前非桌面待机屏，放行给子界面处理");
+			KeydroidxLog.d(TAG, "锁屏动作当前非桌面待机屏，放行给子界面处理");
 			resetLastHandledKeyCode();
 			return super.dispatchKeyEvent(event);
 		}
@@ -707,9 +709,9 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		if (action == KeydroidxKeyBinding.ACTION_HANGUP) {
 			Fragment bgHost = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 			if (bgHost instanceof KeydroidxBgManagerFragment) {
-				KeydroidxLog.i("Desktop", "拨号键（后台管理）：已在该页，忽略");
+				KeydroidxLog.i(TAG, "拨号键（后台管理）：已在该页，忽略");
 			} else {
-				KeydroidxLog.i("Desktop", "拨号键（后台管理）：打开后台管理页");
+				KeydroidxLog.i(TAG, "拨号键（后台管理）：打开后台管理页");
 				openFragment(new KeydroidxBgManagerFragment());
 			}
 			lastHandledDownKeyCode = event.getKeyCode();
@@ -721,7 +723,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 
 		// 将动作分发给当前中间面板 Fragment；被消费则拦截
 		if (dispatchActionToHost(action)) {
-			KeydroidxLog.d("Desktop", "动作 " + KeydroidxKeyBinding.getActionName(action)
+			KeydroidxLog.d(TAG, "动作 " + KeydroidxKeyBinding.getActionName(action)
 					+ " 已被当前 Fragment 消费");
 			lastHandledDownKeyCode = event.getKeyCode();
 			return true;
@@ -731,11 +733,11 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			// 与返回键同理：页面不处理右软键「返回」时，触屏模式的注入事件没有系统兜底，页面会卡住。
 			// 仍然不改分发行为，只点名页面便于定位（左软键/确认键等动作未消费属正常，不在此列）。
 			Fragment softHost = getSupportFragmentManager().findFragmentById(R.id.midPanel);
-			KeydroidxLog.w("Desktop", "页面未处理右软键（onSoftRight/onBack 返回 false）page="
+			KeydroidxLog.w(TAG, "页面未处理右软键（onSoftRight/onBack 返回 false）page="
 					+ (softHost != null ? softHost.getClass().getSimpleName() : "null")
 					+ "，触屏模式下会卡在本页");
 		}
-		KeydroidxLog.d("Desktop", "dispatchKeyEvent 未消费 " + KeydroidxKeyBinding.keyName(event.getKeyCode())
+		KeydroidxLog.d(TAG, "dispatchKeyEvent 未消费 " + KeydroidxKeyBinding.keyName(event.getKeyCode())
 				+ "，交给系统");
 		resetLastHandledKeyCode();
 		return super.dispatchKeyEvent(event);
@@ -765,14 +767,14 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		// 1. 若当前有正在展示的弹窗（含通用 Dialog 与 DialogFragment），优先分发给弹窗并消费，绝不泄漏给底层宿主页面
 		Dialog activeDialog = findActiveDialogTarget();
 		if (activeDialog != null && activeDialog.isShowing()) {
-			KeydroidxLog.d("Desktop", "dispatchActionToHost: 优先由活跃弹窗处理 action="
+			KeydroidxLog.d(TAG, "dispatchActionToHost: 优先由活跃弹窗处理 action="
 					+ KeydroidxKeyBinding.getActionName(action));
 			return dispatchActionToDialog(activeDialog, action);
 		}
 
 		Fragment current = getSupportFragmentManager().findFragmentById(R.id.midPanel);
 		if (!(current instanceof KeydroidxFocusHost)) {
-			KeydroidxLog.d("Desktop", "dispatchActionToHost: 当前非 FocusHost，忽略 action="
+			KeydroidxLog.d(TAG, "dispatchActionToHost: 当前非 FocusHost，忽略 action="
 					+ KeydroidxKeyBinding.getActionName(action));
 			return false;
 		}
@@ -797,7 +799,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 			default:
 				handled = false;
 		}
-		KeydroidxLog.d("Desktop", "dispatchActionToHost action="
+		KeydroidxLog.d(TAG, "dispatchActionToHost action="
 				+ KeydroidxKeyBinding.getActionName(action) + " handled=" + handled);
 		return handled;
 	}
@@ -869,21 +871,21 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		View right = findViewById(R.id.bottomRight);
 		if (left != null) {
 			left.setOnClickListener(v -> {
-				KeydroidxLog.i("Desktop", "触摸点击 -> 左软键");
+				KeydroidxLog.i(TAG, "触摸点击 -> 左软键");
 				flashBottomBar(KeydroidxKeyBinding.ACTION_SOFT_LEFT);
 				dispatchActionToHost(KeydroidxKeyBinding.ACTION_SOFT_LEFT);
 			});
 		}
 		if (center != null) {
 			center.setOnClickListener(v -> {
-				KeydroidxLog.i("Desktop", "触摸点击 -> 确认键");
+				KeydroidxLog.i(TAG, "触摸点击 -> 确认键");
 				flashBottomBar(KeydroidxKeyBinding.ACTION_SELECT);
 				dispatchActionToHost(KeydroidxKeyBinding.ACTION_SELECT);
 			});
 		}
 		if (right != null) {
 			right.setOnClickListener(v -> {
-				KeydroidxLog.i("Desktop", "触摸点击 -> 右软键");
+				KeydroidxLog.i(TAG, "触摸点击 -> 右软键");
 				flashBottomBar(KeydroidxKeyBinding.ACTION_SOFT_RIGHT);
 				dispatchActionToHost(KeydroidxKeyBinding.ACTION_SOFT_RIGHT);
 			});
@@ -896,7 +898,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	}
 
 	private void loadWizardFragment() {
-		KeydroidxLog.i("Desktop", "加载首次启动按键绑定向导 Fragment");
+		KeydroidxLog.i(TAG, "加载首次启动按键绑定向导 Fragment");
 		getSupportFragmentManager().beginTransaction()
 				.replace(R.id.midPanel, new KeydroidxKeyBindWizardFragment())
 				.commit();
@@ -906,24 +908,24 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	// ---- 导航方法 ----
 
 	public void openMenu() {
-		KeydroidxLog.i("Desktop", "导航 -> 功能表");
+		KeydroidxLog.i(TAG, "导航 -> 功能表");
 		switchFragment(new KeydroidxMenuFragment());
 	}
 
 	public void openBox() {
-		KeydroidxLog.i("Desktop", "导航 -> 应用程序");
+		KeydroidxLog.i(TAG, "导航 -> 应用程序");
 		switchFragment(new KeydroidxBoxFragment());
 	}
 
 	/** 打开桌面设置界面 */
 	public void openDesktopSettings() {
-		KeydroidxLog.i("Desktop", "导航 -> 桌面设置");
+		KeydroidxLog.i(TAG, "导航 -> 桌面设置");
 		switchFragment(new KeydroidxDesktopSettingsFragment());
 	}
 
 	/** 打开通知中心列表页（功能表格子 / 桌面通知条共用入口）。 */
 	public void openNotificationCenter() {
-		KeydroidxLog.i("Desktop", "导航 -> 通知中心");
+		KeydroidxLog.i(TAG, "导航 -> 通知中心");
 		switchFragment(new KeydroidxNotificationCenterFragment());
 	}
 
@@ -936,14 +938,14 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		FragmentManager fm = getSupportFragmentManager();
 		if (fm.isStateSaved()) {
 			// Activity 已保存状态/退到后台，此时出栈会抛 IllegalStateException；丢弃这次返回操作
-			KeydroidxLog.w("Desktop", "exitCurrent 跳过：Activity 状态已保存");
+			KeydroidxLog.w(TAG, "exitCurrent 跳过：Activity 状态已保存");
 			return;
 		}
 		if (fm.getBackStackEntryCount() > 0) {
-			KeydroidxLog.i("Desktop", "exitCurrent 出栈返回上一层");
+			KeydroidxLog.i(TAG, "exitCurrent 出栈返回上一层");
 			fm.popBackStack();
 		} else {
-			KeydroidxLog.i("Desktop", "exitCurrent 无返回栈，finish()");
+			KeydroidxLog.i(TAG, "exitCurrent 无返回栈，finish()");
 			finish();
 		}
 	}
@@ -974,13 +976,13 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		String state = (f instanceof KeydroidxDesktopFragment) ? "main" : "sub";
 		if (!force && state.equals(lastReportedPageState)) return;
 		lastReportedPageState = state;
-		KeydroidxLog.i("Desktop", "上报页面状态: " + state
+		KeydroidxLog.i(TAG, "上报页面状态: " + state
 				+ " (fragment=" + (f != null ? f.getClass().getSimpleName() : "null") + ")");
 		new Thread(() -> {
 			try {
 				Shizuku.setPageState("main".equals(state));
 			} catch (Exception e) {
-				KeydroidxLog.w("Desktop", "上报页面状态失败: " + e.getMessage());
+				KeydroidxLog.w(TAG, "上报页面状态失败: " + e.getMessage());
 			}
 		}, "nokia-page-state").start();
 	}
@@ -992,7 +994,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	// ---- 内部方法 ----
 
 	public void goHome() {
-		KeydroidxLog.i("Desktop", "goHome 清空返回栈并加载桌面");
+		KeydroidxLog.i(TAG, "goHome 清空返回栈并加载桌面");
 		FragmentManager fm = getSupportFragmentManager();
 		if (fm.getBackStackEntryCount() > 0) {
 			fm.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
@@ -1012,7 +1014,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 		}
 		if (containerCount > 1 || !(cur instanceof KeydroidxDesktopFragment)) {
 			if (containerCount > 1) {
-				KeydroidxLog.w("Desktop", "goHome 检测到 " + containerCount
+				KeydroidxLog.w(TAG, "goHome 检测到 " + containerCount
 						+ " 个碎片共存于 midPanel（返回栈回放复活旧碎片），整组清理重建桌面");
 			}
 			fm.beginTransaction()
@@ -1033,7 +1035,7 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	}
 
 	private void loadDesktopFragment() {
-		KeydroidxLog.i("Desktop", "加载初始桌面 Fragment");
+		KeydroidxLog.i(TAG, "加载初始桌面 Fragment");
 		getSupportFragmentManager().beginTransaction()
 				.replace(R.id.midPanel, new KeydroidxDesktopFragment())
 				.commit();
@@ -1041,12 +1043,12 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	}
 
 	private void switchFragment(Fragment fragment) {
-		KeydroidxLog.i("Desktop", "切换中间面板 -> "
+		KeydroidxLog.i(TAG, "切换中间面板 -> "
 				+ (fragment != null ? fragment.getClass().getSimpleName() : "null"));
 		FragmentManager fm = getSupportFragmentManager();
 		if (fm.isStateSaved()) {
 			// 按键/触摸在退后台并保存状态后仍到达时，提交事务会抛 IllegalStateException；丢弃这次导航
-			KeydroidxLog.w("Desktop", "switchFragment 跳过：Activity 状态已保存");
+			KeydroidxLog.w(TAG, "switchFragment 跳过：Activity 状态已保存");
 			return;
 		}
 		fm.beginTransaction()

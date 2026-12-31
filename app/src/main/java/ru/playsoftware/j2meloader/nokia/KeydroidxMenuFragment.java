@@ -1771,7 +1771,8 @@ public class KeydroidxMenuFragment extends KeydroidxPageFragment {
 				settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 				startActivity(settings);
 			} catch (Exception e) {
-				KeydroidxLog.e(TAG, "应用设置跳转失败 " + item.label, e);
+				// 环境性问题：老设备无应用详情设置页，记 w 不触发上报
+				KeydroidxLog.w(TAG, "应用设置跳转失败 " + item.label, e);
 			}
 		}));
 		KeydroidxOptionsDialog.show(getParentFragmentManager(), item.label, options);
