@@ -26,6 +26,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.preference.PreferenceManager;
 
 import java.io.File;
@@ -1840,8 +1841,13 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 	public void exitCurrent() {
 		numericEditing = false;
 		hexEditing = false;
-		if (getSupportFragmentManager().getBackStackEntryCount() > 0) {
-			getSupportFragmentManager().popBackStack();
+		FragmentManager fm = getSupportFragmentManager();
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "exitCurrent 跳过：Activity 状态已保存");
+			return;
+		}
+		if (fm.getBackStackEntryCount() > 0) {
+			fm.popBackStack();
 		}
 		if (currentPage != null) {
 			setBottomBar(currentPage.showHelp ? "说明" : "", currentPage.title, "返回");
@@ -1850,7 +1856,12 @@ public class KeydroidxJarGlobalSettingsActivity extends KeydroidxCompatBaseActiv
 
 	@Override
 	public void openFragment(@NonNull Fragment fragment) {
-		getSupportFragmentManager().beginTransaction()
+		FragmentManager fm = getSupportFragmentManager();
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "openFragment 跳过：Activity 状态已保存");
+			return;
+		}
+		fm.beginTransaction()
 				.replace(R.id.pageContainer, fragment)
 				.addToBackStack(null)
 				.commit();

@@ -102,6 +102,10 @@ public class KeydroidxOptionsDialog extends DialogFragment {
 		args.putString(ARG_TITLE, title);
 		dialog.setArguments(args);
 		dialog.setItemsInternal(items);
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "show 跳过：宿主状态已保存，title=" + title);
+			return dialog;
+		}
 		dialog.show(fm, "KeydroidxOptions");
 		return dialog;
 	}
@@ -119,6 +123,10 @@ public class KeydroidxOptionsDialog extends DialogFragment {
 		dialog.setArguments(args);
 		dialog.setItemsInternal(items);
 		dialog.overrideKeyCodes = keyCodes;
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "show 跳过：宿主状态已保存，title=" + title);
+			return dialog;
+		}
 		dialog.show(fm, "KeydroidxOptions");
 		return dialog;
 	}

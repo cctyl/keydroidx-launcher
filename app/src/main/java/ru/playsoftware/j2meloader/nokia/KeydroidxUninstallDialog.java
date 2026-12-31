@@ -15,6 +15,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.FragmentManager;
 
 import ru.playsoftware.j2meloader.R;
 
@@ -46,6 +47,15 @@ public class KeydroidxUninstallDialog extends DialogFragment {
 
 	public void setConfirmListener(ConfirmListener listener) {
 		this.confirmListener = listener;
+	}
+
+	@Override
+	public void show(@NonNull FragmentManager manager, @Nullable String tag) {
+		if (manager.isStateSaved()) {
+			KeydroidxLog.w(TAG, "show 跳过：宿主状态已保存");
+			return;
+		}
+		super.show(manager, tag);
 	}
 
 	@NonNull

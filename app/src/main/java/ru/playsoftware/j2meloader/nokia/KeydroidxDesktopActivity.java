@@ -320,8 +320,11 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	public void finish() {
 		// common 的通用页面（如意见反馈页）在提交成功后会调用 requireActivity().finish()；
 		// 本 Activity 是 HOME，直接 finish 等于退出桌面，因此有返回栈时改为出栈返回上一层。
+		// 但系统在 onSaveInstanceState 之后（如 finishAfterTransition 回调）仍可能调用 finish()，
+		// 此时 popBackStack 提交事务会抛 IllegalStateException（"Can not perform this action
+		// after onSaveInstanceState"），已保存状态下不能再操作 Fragment，直接交给 super.finish()。
 		FragmentManager fm = getSupportFragmentManager();
-		if (fm.getBackStackEntryCount() > 0) {
+		if (fm.getBackStackEntryCount() > 0 && !fm.isStateSaved()) {
 			KeydroidxLog.i("Desktop", "finish() 被子页面调用 -> 出栈返回上一层");
 			exitCurrent();
 			return;
@@ -931,6 +934,11 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 
 	public void exitCurrent() {
 		FragmentManager fm = getSupportFragmentManager();
+		if (fm.isStateSaved()) {
+			// Activity 已保存状态/退到后台，此时出栈会抛 IllegalStateException；丢弃这次返回操作
+			KeydroidxLog.w("Desktop", "exitCurrent 跳过：Activity 状态已保存");
+			return;
+		}
 		if (fm.getBackStackEntryCount() > 0) {
 			KeydroidxLog.i("Desktop", "exitCurrent 出栈返回上一层");
 			fm.popBackStack();
@@ -1035,7 +1043,13 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 	private void switchFragment(Fragment fragment) {
 		KeydroidxLog.i("Desktop", "切换中间面板 -> "
 				+ (fragment != null ? fragment.getClass().getSimpleName() : "null"));
-		getSupportFragmentManager().beginTransaction()
+		FragmentManager fm = getSupportFragmentManager();
+		if (fm.isStateSaved()) {
+			// 按键/触摸在退后台并保存状态后仍到达时，提交事务会抛 IllegalStateException；丢弃这次导航
+			KeydroidxLog.w("Desktop", "switchFragment 跳过：Activity 状态已保存");
+			return;
+		}
+		fm.beginTransaction()
 				.replace(R.id.midPanel, fragment)
 				.addToBackStack(null)
 				.commit();

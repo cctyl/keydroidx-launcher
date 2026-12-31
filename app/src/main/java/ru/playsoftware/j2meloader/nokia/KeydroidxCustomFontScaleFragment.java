@@ -16,6 +16,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.FragmentManager;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import java.util.Locale;
@@ -201,7 +202,12 @@ public class KeydroidxCustomFontScaleFragment extends KeydroidxPageFragment {
 		}
 		new Handler(Looper.getMainLooper()).postDelayed(() -> {
 			if (isAdded()) {
-				requireActivity().getSupportFragmentManager().popBackStack();
+				FragmentManager fm = requireActivity().getSupportFragmentManager();
+				if (fm.isStateSaved()) {
+					KeydroidxLog.w(TAG, "exitPage 跳过退栈：Activity 状态已保存");
+					return;
+				}
+				fm.popBackStack();
 			}
 		}, 250);
 	}

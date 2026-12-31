@@ -429,10 +429,7 @@ public class KeydroidxSettingsGroupFragment extends KeydroidxListPageFragment {
 				return true;
 			case 1:
 				KeydroidxLog.i("SettingsGroup", "进入应用向导");
-				host.getSupportFragmentManager().beginTransaction()
-						.replace(R.id.midPanel, new KeydroidxKeyBindWizardFragment())
-						.addToBackStack(null)
-						.commit();
+				host.openFragment(new KeydroidxKeyBindWizardFragment());
 				return true;
 			case 2:
 				toggleTouchMode(host);

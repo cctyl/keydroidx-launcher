@@ -21,6 +21,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -381,6 +382,11 @@ public class KeydroidxIconPackSettingsFragment extends KeydroidxListPageFragment
 		KeydroidxIconResolver.invalidatePackage(ctx, targetPkg);
 		Toast.makeText(ctx, "已恢复默认图标", Toast.LENGTH_SHORT).show();
 		KeydroidxLog.i(TAG, "清除图标覆盖: " + targetPkg);
-		requireActivity().getSupportFragmentManager().popBackStack();
+		FragmentManager fm = requireActivity().getSupportFragmentManager();
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "清除覆盖后跳过退栈：Activity 状态已保存");
+			return;
+		}
+		fm.popBackStack();
 	}
 }

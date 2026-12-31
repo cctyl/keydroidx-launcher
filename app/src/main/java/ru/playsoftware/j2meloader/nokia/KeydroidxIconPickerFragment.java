@@ -312,6 +312,10 @@ public class KeydroidxIconPickerFragment extends KeydroidxPageFragment {
 		Toast.makeText(ctx, "已更换图标：" + pack.getIconLabel(iconName), Toast.LENGTH_SHORT).show();
 		// 关闭挑选页 → 关闭图标包选择页，回到功能表（功能表重建后即为新图标）
 		FragmentManager fm = getParentFragmentManager();
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "onSelect 跳过退栈：Activity 状态已保存");
+			return true;
+		}
 		fm.popBackStack();
 		fm.popBackStack();
 		return true;

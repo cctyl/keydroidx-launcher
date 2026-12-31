@@ -16,7 +16,9 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.FragmentManager;
 
+import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import io.github.cctyl.nokia.common.ui.KeydroidxTheme;
 import io.github.cctyl.nokia.common.util.KeydroidxDimens;
 import java.util.List;
@@ -24,6 +26,8 @@ import java.util.List;
 import ru.playsoftware.j2meloader.R;
 
 public class KeydroidxThemeSettingsFragment extends KeydroidxListPageFragment {
+
+	private static final String TAG = "ThemeSettings";
 
 	private KeydroidxSettingsStorage storage;
 	private String currentThemeId;
@@ -62,7 +66,12 @@ public class KeydroidxThemeSettingsFragment extends KeydroidxListPageFragment {
 
 	@Override
 	public boolean onSoftRight() {
-		requireActivity().getSupportFragmentManager().popBackStack();
+		FragmentManager fm = requireActivity().getSupportFragmentManager();
+		if (fm.isStateSaved()) {
+			KeydroidxLog.w(TAG, "onSoftRight 跳过退栈：Activity 状态已保存");
+			return true;
+		}
+		fm.popBackStack();
 		return true;
 	}
 

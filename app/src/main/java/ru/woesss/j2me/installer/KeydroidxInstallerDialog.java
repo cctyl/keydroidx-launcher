@@ -16,6 +16,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 
 import java.io.File;
@@ -88,6 +89,15 @@ public class KeydroidxInstallerDialog extends DialogFragment {
 	private int installId = -1;
 	private int uiState = UI_STATE_LOADING;
 	private int confirmType = CONFIRM_NONE;
+
+	@Override
+	public void show(@NonNull FragmentManager manager, @Nullable String tag) {
+		if (manager.isStateSaved()) {
+			KeydroidxLog.w(TAG, "show 跳过：宿主状态已保存");
+			return;
+		}
+		super.show(manager, tag);
+	}
 
 	// 安装前门禁状态（防止权限框引发的二次 onStart 重复触发安装）
 	/** 门禁是否已放行并进入安装流程。 */
