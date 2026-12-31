@@ -1101,6 +1101,10 @@ public class KeydroidxDesktopActivity extends KeydroidxCompatBaseActivity
 							return df;
 						}
 					}
+					// 未 attach 的 Fragment 调 getChildFragmentManager() 会抛 has not been attached yet，跳过子级递归
+					if (!f.isAdded()) {
+						continue;
+					}
 					DialogFragment childActive = findActiveDialogFragment(f.getChildFragmentManager());
 					if (childActive != null) {
 						return childActive;

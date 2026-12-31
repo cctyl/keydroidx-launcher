@@ -230,6 +230,12 @@ public class KeydroidxOptionsDialog extends DialogFragment {
 
 		// 接入用户自定义按键映射（禁止写死 keyCode）
 		dialog.setOnKeyListener((d, keyCode, event) -> {
+			// 竞态保护：弹窗正在 dismiss/detach 时 Dialog 窗口仍可能残留按键事件，
+			// 此时 requireActivity()/requireContext() 会抛 IllegalStateException，直接消费丢弃
+			if (!isAdded()) {
+				KeydroidxLog.w(TAG, "onKey 忽略：Fragment 已 detach，keyCode=" + keyCode);
+				return true;
+			}
 			if (event.getAction() != KeyEvent.ACTION_DOWN) {
 				return true; // 消费抬起事件
 			}
@@ -399,7 +405,8 @@ public class KeydroidxOptionsDialog extends DialogFragment {
 		if (overrideKeyCodes != null) {
 			return KeydroidxKeyBinding.resolveAction(overrideKeyCodes, event);
 		}
-		androidx.fragment.app.FragmentActivity host = requireActivity();
+		androidx.fragment.app.FragmentActivity host = getActivity();
+		if (host == null) return -1;
 		// 宿主实现 common KeyResolver（桌面已在 KeydroidxDesktopActivity 实现），优先走统一契约
 		if (host instanceof KeyResolver) {
 				return ((KeyResolver) host).resolveAction(event);
@@ -435,11 +442,13 @@ public class KeydroidxOptionsDialog extends DialogFragment {
 
 	private void applyFocus(int index) {
 		if (optionRows == null) return;
+		android.content.Context ctx = getContext();
+		if (ctx == null) return;
 		for (int i = 0; i < optionRows.length; i++) {
 			if (optionRows[i] == null) continue;
 			boolean selected = (i == index) && items.get(i).enabled;
 			if (selected) {
-				optionRows[i].setBackground(KeydroidxTheme.createSelectionDrawable(requireContext(), 4));
+				optionRows[i].setBackground(KeydroidxTheme.createSelectionDrawable(ctx, 4));
 			} else {
 				optionRows[i].setBackground(null);
 			}
@@ -447,6 +456,11 @@ public class KeydroidxOptionsDialog extends DialogFragment {
 	}
 
 	private void trigger(int index) {
+		// 竞态保护：dismiss/detach 后残留的按键或触屏点击不能继续执行 action（action 内常会 requireContext）
+		if (!isAdded()) {
+			KeydroidxLog.w(TAG, "trigger 忽略：Fragment 已 detach，index=" + index);
+			return;
+		}
 		if (index < 0 || index >= items.size()) return;
 		OptionItem item = items.get(index);
 		if (!item.enabled) return;

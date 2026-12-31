@@ -182,6 +182,11 @@ public class KeydroidxPermissionCheckFragment extends KeydroidxListPageFragment 
 
 	@Override
 	public boolean onSelect() {
+		// 竞态保护：页面已 detach 时不再发起权限请求（路径上会访问 requireContext()/requireActivity()）
+		if (!isAdded()) {
+			KeydroidxLog.w(TAG, "onSelect 忽略：Fragment 已 detach");
+			return false;
+		}
 		if (focusIndex < 0) return false;
 		KeydroidxDesktopActivity host = (KeydroidxDesktopActivity) requireActivity();
 		Row r = rows.get(focusIndex);
@@ -236,6 +241,11 @@ public class KeydroidxPermissionCheckFragment extends KeydroidxListPageFragment 
 			@Override
 			public void onGranted(@NonNull List<String> permissions, boolean allGranted) {
 				host.runOnUiThread(() -> {
+					// 竞态保护：权限结果返回时页面可能已被替换，Fragment 已 detach，requireContext() 会抛
+					if (!isAdded()) {
+						KeydroidxLog.w(TAG, "onGranted 忽略：Fragment 已 detach");
+						return;
+					}
 					toastShort(allGranted ? "权限已就绪" : "部分权限未授予");
 					refreshStatuses();
 				});
@@ -243,6 +253,11 @@ public class KeydroidxPermissionCheckFragment extends KeydroidxListPageFragment 
 			@Override
 			public void onDenied(@NonNull List<String> permissions, boolean doNotAskAgain) {
 				host.runOnUiThread(() -> {
+					// 竞态保护：同上，detach 后丢弃回调
+					if (!isAdded()) {
+						KeydroidxLog.w(TAG, "onDenied 忽略：Fragment 已 detach");
+						return;
+					}
 					toastShort(doNotAskAgain ? "已勾选不再询问，请去系统设置开启" : "权限被拒");
 					refreshStatuses();
 				});
